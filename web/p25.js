@@ -234,7 +234,7 @@ function md(text) {                          // the little Markdown the model wr
   if (table) out.push('</table>');
   return out.join('');
 }
-const SUM = {timer: null, shown: null, map: null, layer: null, marks: {}};
+const SUM = {timer: null, shown: undefined, map: null, layer: null, marks: {}};
 const KIND_LABEL = {fire: 'Fire', medical: 'Medical', police: 'Police', transit: 'Transit', traffic: 'Traffic', other: 'Other'};
 
 // The incidents of the report on an OpenStreetMap map: numbered pins matching the numbers on the report's incident
@@ -258,12 +258,17 @@ function selectPin(n, from) {
   }
 }
 function drawPins(last) {
-  $('sumGrid').hidden = !last;
-  if (!last) return;
+  // the map is always on: empty until there is a summary, then its pins (replaced with each new summary)
   if (typeof L === 'undefined') { $('sumMap').hidden = true; $('pinNote').textContent = 'The map library didn\'t load.'; return; }
   const map = sumMap();
   setTimeout(() => map.invalidateSize(), 0);
   SUM.layer.clearLayers(); SUM.marks = {};
+  if (!last) {
+    map.setView([37.33, -121.92], 11);
+    $('pinLegend').innerHTML = '';
+    $('pinNote').textContent = 'No summary yet: Summarize puts its incidents on the map.';
+    return;
+  }
   const pins = last.pins || [];
   // number the report's incident bullets like their pins
   const h = [...document.querySelectorAll('#sumText h3')].find((x) => /incident/i.test(x.textContent));
@@ -295,7 +300,7 @@ function drawPins(last) {
   const go = $('pinGo');
   if (go) go.addEventListener('click', async () => {
     go.disabled = true;
-    const r = await fetch(`/api/p25/summary/pins?session=${encodeURIComponent(S.session)}`, {method: 'POST'}).catch(() => null);
+    const r = await fetch(`/api/p25/summary/pins?session=${encodeURIComponent(last.session || S.session)}`, {method: 'POST'}).catch(() => null);
     if (r && !r.ok) $('sumNote').textContent = 'Map: ' + ((await r.json().catch(() => ({}))).detail || r.statusText);
     pollSummary();
   });
@@ -309,13 +314,14 @@ function drawSummary(st) {
   } else if (job && job.state === 'error') {
     $('sumNote').textContent = 'Summary failed: ' + job.step;
   } else {
-    $('sumNote').textContent = last ? `${last.span} · written ${hms(last.made)} in ${last.took_sec} s by ${last.model}`
+    $('sumNote').textContent = last ? (last.session ? `From session ${last.session} (no summary in this one yet; Summarize writes one): ` : '')
+      + `${last.span} · written ${last.session ? new Date(last.made * 1000).toLocaleString() : hms(last.made)} in ${last.took_sec} s by ${last.model}`
       : 'Reads the transcripts and writes what is going on: incidents, units, places, and what each talkgroup carries.';
   }
-  const key = last ? `${last.made}:${last.pins ? last.pins.length : '-'}:${last.pins_error || ''}` : null;
+  const key = last ? `${last.session || ''}:${last.made}:${last.pins ? last.pins.length : '-'}:${last.pins_error || ''}` : null;
   clearTimeout(SUM.timer);
   if (busy) SUM.timer = setTimeout(pollSummary, 1500);       // before drawing: a drawing error mustn't stop the polls
-  if (key !== SUM.shown) { $('sumText').innerHTML = last ? md(last.text) : ''; SUM.shown = key; drawPins(last); }
+  if (key !== SUM.shown) { $('sumText').innerHTML = last ? md(last.text) : '<p class="lnow">No summary yet.</p>'; SUM.shown = key; drawPins(last); }
 }
 async function pollSummary() {
   try { drawSummary(await api('/api/p25/summary?session=' + encodeURIComponent(S.session))); } catch (e) { /* rxapp restarting */ }

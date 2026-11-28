@@ -758,8 +758,25 @@ def _summarizer():
 
 @app.get("/api/p25/summary")
 async def p25_summary_status(session: Optional[str] = None):
-    """The situation summary of a P25 session: the one being written (job: step, state) and the last one made."""
-    return _summarizer().status(_session_dir(P25_DIR, session))
+    """The situation summary of a P25 session: the one being written (job: step, state) and the last one made.
+    A session without one yet (the recorder restarted) shows the latest from an earlier session, with its name
+    (last.session), so a restart doesn't take the report and its map off the page."""
+    d = _session_dir(P25_DIR, session)
+    st = _summarizer().status(d)
+    if st["last"] is None:
+        st["last"] = await asyncio.to_thread(_earlier_summary, d)
+    return st
+
+
+def _earlier_summary(d: Path) -> Optional[dict]:
+    for e in sorted((x for x in d.parent.glob("*") if x.is_dir() and x.name < d.name), reverse=True):
+        try:
+            out = json.loads((e / "summary.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(out, dict) and out.get("text"):
+            return {**out, "session": e.name}
+    return None
 
 
 @app.post("/api/p25/summary")

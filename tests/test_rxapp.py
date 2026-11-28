@@ -2279,3 +2279,19 @@ def test_p25_learns_secondary_control_channels_and_tries_them_in_turn():
     assert seen == [772456, 772756, 771856, 772156, 772306, 772456]   # every one, then round again
     rx.tuner_hz = 760e6                                        # none in reach: stay on the primary
     assert rx.next_cc() == P.CC_HZ
+
+
+def test_p25_summary_falls_back_to_an_earlier_session(tmp_path):
+    """A recorder restart starts a session with no summary: the page shows the latest earlier one (and its map)."""
+    import json as _json
+    from rxapp.server import _earlier_summary
+    for name, text in (("20260101-100000", "old"), ("20260101-120000", "newer"), ("20260101-130000", "")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "summary.json").write_text(_json.dumps({"text": text, "made": 1}))
+    (tmp_path / "20260101-140000").mkdir()
+    (tmp_path / "20260101-140000" / "summary.json").write_text("{broken")
+    now = tmp_path / "20260101-150000"
+    now.mkdir()
+    got = _earlier_summary(now)
+    assert got["text"] == "newer" and got["session"] == "20260101-120000"
+    assert _earlier_summary(tmp_path / "20260101-100000") is None        # nothing earlier

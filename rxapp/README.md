@@ -391,7 +391,8 @@ together. The transcripts never leave this computer. The model then lists each i
 places (address, cross streets or business, and city; nothing else) are looked up with OpenStreetMap: Nominatim
 (1 request/s, cached in `rxapp_data/geocode_cache.json`, limited to Santa Clara County) and Overpass for where two
 streets meet. The page shows numbered pins on an OpenStreetMap map next to the report (which scrolls in its own
-box). Kept as `summary.json` in the session folder. Gemma 4 26B A4B was tried: 10-15x faster but it mixed up and
+box). Kept as `summary.json` in the session folder; a session without one yet (the recorder restarted) shows the
+latest from an earlier session, labelled with its name, until Summarize writes one. Gemma 4 26B A4B was tried: 10-15x faster but it mixed up and
 invented incidents. `GET/POST /api/p25/summary?minutes=`, `POST /api/p25/summary/pins`.
 Conversations list the latest call first.
 
