@@ -87,13 +87,18 @@ def voiced_share(a: np.ndarray, rate: int) -> float:
 
 def transcribe(a: np.ndarray, rate: int = 12000, prompt: str = None) -> dict:
     """Two readings: plain, and with the service's vocabulary prompt (it helps with call signs and
-    phrases, but can also pull a garbled transmission towards stock phrases)."""
+    phrases, but can also pull a garbled transmission towards stock phrases).
+
+    Without timestamps: with them, a clip whose reading ends on the timestamp 0.00 moves mlx-whisper's position
+    in the audio by nothing, and it reads the same 30 s over and over, forever (a 9 s P25 call stopped every
+    transcription for four hours, Nov 2026). A transmission is one short segment anyway; without timestamps the
+    position always moves a whole 30 s window."""
     import mlx_whisper
     x = prepare(a, rate)
     out = {}
     for key, pr in (("text", None), ("text_atc", prompt)):
         r = mlx_whisper.transcribe(x, path_or_hf_repo=WHISPER, language="en", initial_prompt=pr,
-                                   condition_on_previous_text=False, temperature=0.0)
+                                   condition_on_previous_text=False, temperature=0.0, without_timestamps=True)
         segs = r.get("segments") or []
         text = " ".join(s["text"].strip() for s in segs if s.get("no_speech_prob", 0) < 0.8
                         and s.get("compression_ratio", 0) <= COMPRESSION_MAX).strip()

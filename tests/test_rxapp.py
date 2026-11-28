@@ -2199,3 +2199,22 @@ def test_p25_call_cache_forgets_deleted_recordings(tmp_path):
     (d / names[0]).unlink()
     assert [c["clip"] for c in P.list_calls(d, limit=10)] == [names[1]]
     assert set(P._CALL_CACHE[str(d)]) == {names[1]}
+
+
+def test_transcribe_reads_without_timestamps(monkeypatch):
+    """With timestamps, mlx-whisper can read the same 30 s forever (a reading ending on 0.00 doesn't move it):
+    one P25 call stopped every transcription for four hours. Both readings must go without them."""
+    import sys
+    import types
+    from rxapp import speech
+    seen = []
+
+    def fake(x, **kw):
+        seen.append(kw)
+        return {"segments": [{"text": " Engine 9 on scene.", "no_speech_prob": 0.1, "compression_ratio": 1.2}]}
+    monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=fake))
+    rate = 8000
+    t = np.arange(rate * 2) / rate
+    out = speech.transcribe((np.sin(2 * np.pi * 440 * t) * 8000).astype(np.int16), rate, "prompt")
+    assert out == {"text": "Engine 9 on scene.", "text_atc": "Engine 9 on scene."}
+    assert len(seen) == 2 and all(kw.get("without_timestamps") is True for kw in seen)

@@ -447,6 +447,8 @@ stream; the page's view is untouched):
 - **Transcription.** On-device Whisper (mlx-whisper, large-v3-turbo) on DC-removed, 250–3200 Hz band-passed,
   normalised audio (fed the raw AM, Whisper called almost everything "no speech"). Two readings per
   transmission: plain, and with an ATC vocabulary prompt. Sound captions ("BELL RINGS") are dropped.
+  Whisper reads without timestamps: with them, a clip whose reading ends on 0.00 kept mlx-whisper reading the
+  same audio forever, and every transmission queued behind it went untranscribed.
   `--retranscribe <session dir>` redoes a session.
 - **Files.** `rxapp_data/airband/<stamp>/`: one WAV per transmission, `transmissions.jsonl`
   (`transcripts.jsonl` after a re-transcription), `status.json` (live: channels, who is on the air, window).
