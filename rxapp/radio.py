@@ -89,6 +89,17 @@ def estimate_snr(status: dict) -> Optional[float]:
     return 10 * math.log10(max(10 ** ((p - noise) / 10) - 1, 1e-3))  # signal over noise, not (S+N)/N
 
 
+def squelched(status: dict) -> bool:
+    """Is the channel silent because its SNR squelch is shut? radiod sends no audio then (an FM channel tuned
+    where nothing is on the air): the signal is below the squelch's open level. A channel with a signal above it
+    and still no audio has really stalled. (A "main" FM channel left on a P25 frequency was re-created every
+    6 s for 12 hours, Nov 2026.)"""
+    if not status.get("snr_squelch_enable"):
+        return False
+    snr, level = estimate_snr(status), status.get("squelch_open")
+    return snr is None or level is None or snr < level
+
+
 class Radio:
     def __init__(self):
         self.status_addr = maddr(CONFIG.status_name)
@@ -365,7 +376,7 @@ class Radio:
             return ch
         if d.get("output_samprate"):
             ch.sample_rate = int(d["output_samprate"])
-        await self._check_stall(ch, d.get("output_data_packets"))
+        await self._check_stall(ch, d.get("output_data_packets"), squelched(d))
         now = time.time()
         if d.get("agc_enable") is False and ch.mode in AGC_MODES and now - ch.opened > AGC_CHECK_SEC \
                 and now - self._agc_fixed.get(ch.ssrc, 0) > AGC_RETRY_SEC:     # (see _ensure_agc) not every poll
@@ -376,12 +387,13 @@ class Radio:
         ch.gain_db, ch.snr_db, ch.updated = d.get("gain"), estimate_snr(d), time.time()
         return ch
 
-    async def _check_stall(self, ch, packets):
-        """A channel whose output stops (seen right after an input switch) is re-created."""
+    async def _check_stall(self, ch, packets, quiet: bool = False):
+        """A channel whose output stops (seen right after an input switch) is re-created. Not one whose squelch
+        is shut (quiet: see squelched): its silence is the squelch, and re-creating it changes nothing."""
         now = time.time()
         if packets is None:
             return
-        if ch.packets is None or packets != ch.packets:
+        if quiet or ch.packets is None or packets != ch.packets:
             ch.packets, ch.packets_t = packets, now
             return
         if now - ch.packets_t >= STALL_SEC:

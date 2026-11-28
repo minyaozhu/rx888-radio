@@ -57,7 +57,8 @@ the tuner when you tune outside its ±4.2 MHz window (channels outside the windo
 The tuner's LNA and mixer run on their own AGC with the IF VGA at 6 (adjustable, "Tuner gain"); radiod's
 RF AGC then holds the ADC at about −20 dBFS. Expect a burst of ADC overloads for a second or two right
 after switching to VHF while radiod's AGC settles. Channels that stop producing audio for 5 s (seen once,
-right after a switch) are re-created automatically.
+right after a switch) are re-created automatically, except one whose SNR squelch is shut (an FM channel where
+nothing is on the air sends no audio; re-creating it every 6 s, as happened for 12 hours, changes nothing).
 
 Channels of the input not in use are *parked* (kept by rxapp, absent from radiod); HF watches and HF scan
 schedules pause while VHF is selected, and the other way round.

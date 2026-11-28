@@ -2218,3 +2218,36 @@ def test_transcribe_reads_without_timestamps(monkeypatch):
     out = speech.transcribe((np.sin(2 * np.pi * 440 * t) * 8000).astype(np.int16), rate, "prompt")
     assert out == {"text": "Engine 9 on scene.", "text_atc": "Engine 9 on scene."}
     assert len(seen) == 2 and all(kw.get("without_timestamps") is True for kw in seen)
+
+
+def test_squelched_fm_channel_is_not_taken_for_a_stall(monkeypatch):
+    """An FM channel with nothing on the air sends no audio (its squelch is shut): that's not a stall. One left on
+    a P25 frequency was re-created every 6 s for 12 hours. A channel with a signal and no audio still is."""
+    import asyncio
+    from rxapp import radio as R
+    st = {"snr_squelch_enable": True, "squelch_open": 10.0, "baseband_power": -72.0, "noise_density": -125.8,
+          "low_edge": -100000.0, "high_edge": 100000.0}
+    assert R.estimate_snr(st) < 0 and R.squelched(st)
+    assert not R.squelched({**st, "baseband_power": -50.0})            # 22 dB over the noise: should be heard
+    assert not R.squelched({**st, "snr_squelch_enable": False})        # AM, SSB: no squelch, silence is a stall
+    rd = R.Radio.__new__(R.Radio)
+    reopened = []
+
+    async def close(ch):
+        pass
+
+    async def open_(ch):
+        reopened.append(ch.ssrc)
+    rd._close, rd._open, rd.store_event = close, open_, lambda *a, **k: None
+    ch = Channel(ssrc=7, freq_hz=773.45e6, mode="wfm")
+    clock = [1000.0]
+    monkeypatch.setattr(R.time, "time", lambda: clock[0])
+
+    async def run(quiet):
+        for _ in range(4):
+            await rd._check_stall(ch, 702, quiet)
+            clock[0] += 3
+    asyncio.run(run(True))
+    assert reopened == []
+    asyncio.run(run(False))
+    assert reopened == [7]
