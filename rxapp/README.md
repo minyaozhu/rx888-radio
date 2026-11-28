@@ -374,7 +374,10 @@ whose rigctl client (127.0.0.1:14532) asks for voice channels: each `F <Hz>` ret
 the air, `-mq` (CQPSK, for simulcast) cut frame errors from about 40% (C4FM, `-mc`) to under 10%.
 dsd-fme records each unencrypted call (`-P`, `calls/`) and its console is parsed (`Trunk`): system,
 channel plan (identifier updates), and every grant (talkgroup, radio, voice channel, encrypted or not),
-in `rxapp_data/p25/<stamp>/p25.json`. Encrypted talkgroups (ALG 0x84, AES-256, seen) appear in the activity
+in `rxapp_data/p25/<stamp>/p25.json`. The site broadcasts secondary control channels (771.85625, 772.15625
+and 772.45625 MHz) and now and then moves its control channel to one of them: after 30 s without a sync the
+recorder tries the next one in turn (the primary, the broadcast secondaries, any within ±1.95 MHz), where it
+used to wait on 772.30625 MHz for minutes. Encrypted talkgroups (ALG 0x84, AES-256, seen) appear in the activity
 but can't be heard. No ADS-B hops in this window: a hop would drop the control channel mid-call. Pausing
 the session stops dsd-fme. Recordings are deleted after 7 days like the public-safety ones, and are never
 published. `/api/p25`, `/api/p25/trunk`, `/api/p25/calls`, `/api/p25/clip/{session}/{name}`; page

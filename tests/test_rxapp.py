@@ -2251,3 +2251,31 @@ def test_squelched_fm_channel_is_not_taken_for_a_stall(monkeypatch):
     assert reopened == []
     asyncio.run(run(False))
     assert reopened == [7]
+
+
+def test_p25_learns_secondary_control_channels_and_tries_them_in_turn():
+    """The site moves its control channel now and then (minutes without a sync, Nov 2026): the recorder learns
+    the secondaries the site broadcasts and, each time sync is lost, moves to the next one."""
+    from rxapp import p25 as P
+    t = P.Trunk()
+    for line in ["13:39:13 [cc]  Secondary Control Channel Broadcast - Implicit",
+                 "13:39:13 [cc]   RFSS[001] SITE ID [001] CHAN1 [1628] SSC [04] CHAN2 [1658] SSC [04]",
+                 "13:39:13 [cc]   Frequency [771.856250] MHz",
+                 "13:39:13 [cc]   Frequency [772.756250] MHz",
+                 "13:39:12 [cc]  Adjacent Status Broadcast - Abbreviated",
+                 "13:39:12 [cc]   Frequency [774.206250] MHz "]:        # another site's: not ours
+        t.feed(line, 0.0)
+    assert t.secondary == {771856250, 772756250}
+    t2 = P.Trunk()
+    t2.feed("13:39:13 [cc]  Secondary Control Channel Broadcast - Implicit", 0.0, chan=1)
+    t2.feed("13:39:13 [cc]   Frequency [771.856250] MHz", 0.0, chan=1)
+    assert t2.secondary == set()                               # from a voice decoder: not read
+    rx = P.P25Receiver.__new__(P.P25Receiver)
+    rx.trunk, rx.tuner_hz, rx.cc_hz = t, P.CENTRE_HZ, P.CC_HZ
+    seen = []
+    for _ in range(6):
+        rx.cc_hz = rx.next_cc()
+        seen.append(round(rx.cc_hz / 1e3))
+    assert seen == [772456, 772756, 771856, 772156, 772306, 772456]   # every one, then round again
+    rx.tuner_hz = 760e6                                        # none in reach: stay on the primary
+    assert rx.next_cc() == P.CC_HZ

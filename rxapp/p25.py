@@ -47,6 +47,10 @@ log = logging.getLogger("p25")
 ROOT = Path(__file__).resolve().parent.parent
 DSD_FME = ROOT / "tools" / "dsd-fme" / "build" / "dsd-fme"
 CC_HZ = 772.30625e6                # control channel
+# the site's secondary control channels, as it broadcasts them: where the control channel goes when the site moves
+# it (the recorder lost 772.30625 for 2-7 minutes at a time, Nov 2026). Learned from the broadcast too; these
+# seed the list so a loss before the first broadcast is covered. All within 1.95 MHz of CENTRE_HZ.
+SECONDARY_CC_HZ = (771.85625e6, 772.15625e6, 772.45625e6)
 CENTRE_HZ = 773.45e6               # tuner centre: control channel and every voice channel seen inside
 AUDIO_PORT, VOICE_PORT = 17355, 23471   # local only: dsd-fme inputs AUDIO_PORT (+1+k), voice outputs VOICE_PORT (+k)
 CAPTURE_SEC = 600                  # raw IQ (230 MB) and dsd-fme input (58 MB) kept per session, for offline tests
@@ -71,6 +75,7 @@ class Trunk:
     VCH_SVC = re.compile(r"VCH (\d) - TG: (\d+); SRC: \d+;\s+(Encrypted )?Group Voice")    # MAC_ACTIVE / MAC_PTT
     VCH_ALG = re.compile(r"VCH (\d) - ALG ID: 0x([0-9A-F]{2})")
     ALG = re.compile(r"ALG ID: 0x([0-9A-F]{2})")
+    MHZ = re.compile(r"Frequency \[(\d+\.\d+)\] MHz")
 
     def __init__(self):
         self.system = {}
@@ -89,6 +94,8 @@ class Trunk:
         self._pending_slot = None                # a MAC_PTT whose ALG ID line comes next
         self.voice_sync = {}                     # voice decoder -> when it last synced (it carries a call)
         self.on_grant = None                     # fn(tg, hz, enc, now), called for every grant and update
+        self.secondary = set()                   # secondary control channels (Hz) the site broadcasts
+        self._sec_lines = 0                      # lines after a Secondary Control Channel Broadcast still to read
 
     def freq(self, chan: int) -> Optional[float]:
         """Channel number (4-bit identifier, 12-bit channel) to Hz, once that identifier's update was heard."""
@@ -100,6 +107,24 @@ class Trunk:
             n //= 2                              # two TDMA slots per carrier
         return i["base"] + n * i["spacing"]
 
+    def _secondary(self, line: str) -> bool:
+        """"Secondary Control Channel Broadcast", then a CHAN1/CHAN2 line and a Frequency line per channel
+        (control channel only: a voice channel's broadcasts and the adjacent sites' are other frequencies)."""
+        if "Secondary Control Channel Broadcast" in line:
+            self._sec_lines = 3
+            return True
+        if not self._sec_lines:
+            return False
+        self._sec_lines -= 1
+        m = self.MHZ.search(line)
+        if m:
+            self.secondary.add(round(float(m.group(1)) * 1e6))
+            return True
+        if "CHAN1" in line:
+            return True
+        self._sec_lines = 0                      # something else: the broadcast is over
+        return False
+
     def feed(self, line: str, now: float, chan=None):
         """One console line. chan: the voice decoder it came from (None: the control channel). TDMA slots are
         per voice channel, so they are kept as "<chan>:<slot>"."""
@@ -110,6 +135,8 @@ class Trunk:
         m = self.SYNC.search(line)
         if m and chan is not None:
             self.voice_sync[chan] = now
+            return
+        if chan is None and self._secondary(line):
             return
         if m:
             self.phase = int(m.group(1))
@@ -395,6 +422,7 @@ class P25Receiver:
         self.voice_started = 0
         self.started = 0.0
         self.restarts = 0
+        self.cc_hz = CC_HZ                 # the control channel listened to (see next_cc)
         self.gen = 0
         self.capture, self.capture_left = None, 0
         self.iq_file, self.iq_left = None, 0
@@ -437,11 +465,11 @@ class P25Receiver:
         self.gen += 1                                   # threads of an earlier start see this and leave
         g = self.gen
         self.decs, self.by_ssrc = {}, {}
-        self._open("cc", CC_HZ, CC_SYMBOL_RATE, AUDIO_PORT, g,
+        self._open("cc", self.cc_hz, CC_SYMBOL_RATE, AUDIO_PORT, g,
                    ["-ft", "-mc", "-o", "null", "-J", str(self.out / "events.log")])
         threading.Thread(target=self._pump, args=(g,), daemon=True).start()
         threading.Thread(target=self._manage, args=(g,), daemon=True).start()
-        log.info("P25: control channel %.5f MHz, tuner %.3f MHz", CC_HZ / 1e6, tuner_hz / 1e6)
+        log.info("P25: control channel %.5f MHz, tuner %.3f MHz", self.cc_hz / 1e6, tuner_hz / 1e6)
 
     def _open(self, key, rf, symbol_rate, port, g, args):
         import os
@@ -681,6 +709,15 @@ class P25Receiver:
 
     RESTART_SEC = 30.0                 # no control-channel sync this long: restart everything
 
+    def next_cc(self) -> float:
+        """The control channel to try after this one went silent: the primary and the secondaries in turn, so a
+        site that moved its control channel is found within a few restarts and one that moved back is too."""
+        half = 1.95e6                                  # retunes reach this far from the tuner's centre
+        cands = sorted({round(CC_HZ), *map(round, SECONDARY_CC_HZ), *self.trunk.secondary})
+        cands = [f for f in cands if abs(f - self.tuner_hz) < half] or [round(CC_HZ)]
+        i = next((i for i, f in enumerate(cands) if abs(f - self.cc_hz) < 1), -1)
+        return float(cands[(i + 1) % len(cands)])
+
     def watchdog(self, now):
         """The control channel unheard for RESTART_SEC: start over. A voice decoder whose dsd-fme died is
         reopened; one whose frequency had no grant for VOICE_IDLE_SEC is closed."""
@@ -688,8 +725,9 @@ class P25Receiver:
             return
         last = self.trunk.last_sync or self.started
         if now - last > self.RESTART_SEC and now - self.started > self.RESTART_SEC:
-            log.warning("P25: no control-channel sync for %.0f s: restarting", now - last)
             self.restarts += 1
+            self.cc_hz = self.next_cc()
+            log.warning("P25: no control-channel sync for %.0f s: restarting on %.5f MHz", now - last, self.cc_hz / 1e6)
             self.start(self.ctl, self.tuner_hz, self.if_hz, *self._net)
             return
         for dec in list(self.decs.values()):
@@ -719,7 +757,7 @@ class P25Receiver:
             self.lvl_sq = 0.0
         voice = [{"k": d.key, "hz": d.rf, "active": now - vsync.get(d.key, 0) < VOICE_SYNC_SEC,
                   "up": round(now - d.started)} for d in sorted(self.decs.values(), key=lambda d: d.rf) if d.key != "cc"]
-        snap.update(t=round(now, 1), running=self.running, error=self.error, cc_hz=CC_HZ, tuned_hz=CC_HZ if self.running else None,
+        snap.update(t=round(now, 1), running=self.running, error=self.error, cc_hz=self.cc_hz, tuned_hz=self.cc_hz if self.running else None,
                     tunes=self.voice_started, restarts=self.restarts, voice=voice, on_voice=any(v["active"] for v in voice))
         tmp = self.out / "p25.json.tmp"
         tmp.write_text(json.dumps(snap))
