@@ -14,7 +14,7 @@ const CTRL_ACTIONS = [
   ['mode_next', 'Next mode'], ['mode_prev', 'Previous mode'],
   ['chan_next', 'Next channel'], ['chan_prev', 'Previous channel'],
   ['band', 'Switch HF / VHF'], ['record', 'Record / stop'],
-  ['tab_next', 'Next tab'], ['tab_prev', 'Previous tab'], ['tab_radio', 'Go to the Radio tab'],
+  ['tab_next', 'Next tab'], ['tab_prev', 'Previous tab'], ['tab_radio', 'Go to the RX-888 Radio tab'],
 ];
 const CTRL_DEFAULTS = {
   ArrowRight: 'tune_up', ArrowLeft: 'tune_down', 'Alt+ArrowRight': 'tune_up_fast', 'Alt+ArrowLeft': 'tune_down_fast',

@@ -139,7 +139,7 @@ API: `GET/POST /api/sstv` (status / `{on}`), `GET /api/sstv/pictures`, `GET /api
 
 ## The web app
 
-http://127.0.0.1:8090 is a tab bar with one page per feature: **Radio** (`radio.html`: tuning, waterfall, listen,
+http://127.0.0.1:8090 is a tab bar with one page per feature: **RX-888 Radio** (`radio.html`: tuning, waterfall, listen,
 record), **Broadcast** (`broadcast.html`: AM / SW / FM), **SSB** (`ssb.html`), **HF Weak Signal** (FT8, FT4, WSPR and CW: one tab with a four-way
 switch: `ft8.html?proto=ft8`, `ft8.html?proto=ft4`, `wspr.html`, `cw.html`; old `#ft8`, `#ft4`, `#wspr` and `#cw`
 links land on the right one), **Airband**
