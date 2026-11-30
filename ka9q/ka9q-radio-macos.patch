@@ -149,3 +149,51 @@ index e73df74..c9f1265 100644
      }
      break;
    default:
+diff --git a/src/n0.c b/src/n0.c
+index 8e41a63..ad633f6 100644
+--- a/src/n0.c
++++ b/src/n0.c
+@@ -1,6 +1,7 @@
+ #include <complex.h>
+ #include <math.h>
+ #include <assert.h>
++#include <stdlib.h>
+ #include "radio.h"
+ #include "defaults.h"
+ 
+@@ -99,7 +100,12 @@ float estimate_noise(chan_t const *chan,int shift){
+   if(nbins < Min_noise_bins)
+     nbins = Min_noise_bins;
+ 
+-  float energies[nbins];
++  // On the heap above a few thousand bins: a multi-MHz channel has 100k+ bins, and a VLA that size
++  // overflows macOS's 512 KB thread stack (radiod died with SIGBUS here on a 3 MS/s IQ channel)
++  float stackbuf[4096];
++  float * const energies = nbins <= 4096 ? stackbuf : malloc(nbins * sizeof(float));
++  if(energies == NULL)
++    return 0;
+   struct filter_in const * const master = slave->master;
+   // slave->next_jobnum already incremented by execute_filter_output
+   float complex const * const fdomain = master->fdomain[(slave->next_jobnum - 1) % master->nd];
+@@ -128,8 +134,11 @@ float estimate_noise(chan_t const *chan,int shift){
+       mbin += master->bins; // starting in negative frequencies
+     else if(mbin >= master->bins)
+       mbin -= master->bins;
+-    if(mbin < 0 || mbin >= master->bins)
++    if(mbin < 0 || mbin >= master->bins){
++      if(energies != stackbuf)
++	free(energies);
+       return 0; // wraparound gives me a headache. Just give up
++    }
+ 
+     for(int i=0; i < nbins; i++){
+       energies[i] = cnrmf(fdomain[mbin]);
+@@ -155,6 +164,8 @@ float estimate_noise(chan_t const *chan,int shift){
+       noisebins++;
+     }
+   }
++  if(energies != stackbuf)
++    free(energies);
+   if(noisebins == 0)
+     return 0; // No noise bins?
+ 

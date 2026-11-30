@@ -13,6 +13,7 @@ the server, the RX-888 driver and the clients run on Apple Silicon.
 | `multicast.c` (`resolve_mcast`) | Bonjour won't resolve the multicast host records radiod publishes, so clients retry forever | For `*.local` names, fall back to `make_maddr()`, the same name hash radiod uses to pick the address |
 | `avahi.c` | No `avahi-publish`. When `exec` failed, the forked child *returned into radiod* and ran as a second radiod, fighting over the USB device (affects Linux without avahi too) | Publish with macOS `dns-sd -P`; children `_exit()` if `exec` fails |
 | `monitor.c` | Repeater database path hard-coded to `/var/lib` | Use `STATEDIR` |
+| `n0.c` (`estimate_noise`) | The noise estimate keeps one float per channel bin in a stack array. A channel a few MHz wide (rxapp's TV tab asks for 8 MS/s IQ) overflows macOS's 512 KB thread stack and radiod dies with SIGBUS; above ~2 MS/s it already did | Above 4,096 bins the array is on the heap |
 
 ## Build
 
