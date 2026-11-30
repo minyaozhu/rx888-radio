@@ -16,7 +16,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -39,6 +39,7 @@ from .radio import Radio
 from .rtp import RtpHub
 from .spectrum import Spectrum
 from .sstvmon import SstvMonitor
+from . import tv as tvmod
 from .ssbvoice import SsbTranscriber
 from .p25live import P25Live
 from .store import Store
@@ -66,6 +67,7 @@ class State:
     p25live: P25Live
     adsb: AdsbFeed
     jx: Junctions
+    tv: tvmod.Tv
     recorders: Dict[int, Recorder] = {}
 
 
@@ -139,12 +141,20 @@ async def lifespan(app):
             await S.spectrum.band_changed("hf")
         except Exception as e:
             log.warning("could not restore VHF: %s", e)
+    S.tv = tvmod.Tv(S.radio, S.spectrum, CONFIG.data_dir, get_focus=_focus_now, set_focus=_write_focus,
+                    event=S.store.event)
+    S.radio.on_takeover = S.tv.taken_over               # another tab tuning stops the TV instead of failing
     S.panels = PanelHub(S.radio, S.spectrum)
     S.panels.scan_state = S.scanner.state                # the spectrum tiles show a scan's range and highlight its window
     S.panels.start()
     S.store.event("app_start")
     log.info("rxapp ready on http://%s:%d", CONFIG.host, CONFIG.port)
     yield
+    if S.tv.state != "off":
+        try:
+            await S.tv.stop()            # the recording finished, the tuner and the voice session put back
+        except Exception as e:
+            log.warning("tv: %s", e)
     for ssrc, rec in list(S.recorders.items()):
         rec.stop()
     await S.monitor.stop()
@@ -230,6 +240,13 @@ class VhfGain(BaseModel):
     vga: int
 
 
+class TunerGain(BaseModel):
+    lna: Optional[int] = None          # None: the tuner chip's AGC
+    mixer: Optional[int] = None
+    lna_cap: Optional[int] = None      # with the AGC on: its ceiling, 0-15 (None: unchanged)
+    mixer_cap: Optional[int] = None
+
+
 class HfGainSet(BaseModel):
     gain_db: Optional[float] = None     # None = automatic
 
@@ -281,6 +298,14 @@ async def vhf_gain(body: VhfGain):
     RUNTIME.vga = max(0, min(15, body.vga))
     RUNTIME.save()
     await S.radio.vhf.set_vga(RUNTIME.vga)
+    return S.radio.vhf.info()
+
+
+@app.post("/api/vhf/tuner_gain")
+async def vhf_tuner_gain(body: TunerGain):
+    """The R828D's LNA and mixer gain: a fixed code 0-15 each, or null for the chip's own AGC (the default).
+    Not saved: rxapp starts with both on AGC."""
+    await S.radio.vhf.set_gains(body.lna, body.mixer, body.lna_cap, body.mixer_cap)
     return S.radio.vhf.info()
 
 
@@ -848,6 +873,19 @@ class Focus(BaseModel):
     focus: Optional[str] = None         # air | safety | marine | hf | pause | window:<name> | null (rotate through everything)
 
 
+def _focus_now():
+    try:
+        return json.loads(FOCUS_FILE.read_text()).get("focus")
+    except (OSError, ValueError):
+        return None
+
+
+def _write_focus(focus):
+    FOCUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    FOCUS_FILE.write_text(json.dumps({"focus": focus, "since": time.time()}))
+    S.store.event("voice_focus", focus=focus)
+
+
 @app.get("/api/voice/focus")
 async def get_focus():
     try:
@@ -869,9 +907,11 @@ async def set_focus(body: Focus):
     window by name ("window:lowband", the names voice_session.py was started with)."""
     if body.focus is not None and body.focus not in FOCUS_VALUES and not re.fullmatch(r"window:[A-Za-z0-9_-]{1,32}", body.focus):
         raise HTTPException(400, f"focus is one of {', '.join(FOCUS_VALUES)}, window:<name> or null")
-    FOCUS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    FOCUS_FILE.write_text(json.dumps({"focus": body.focus, "since": time.time()}))
-    S.store.event("voice_focus", focus=body.focus)
+    if S.tv.held and body.focus != "pause":
+        await S.tv.taken_over()                     # the TV stops and gives the tuner back
+        if S.tv.held:
+            raise HTTPException(409, "the TV tab is searching for stations; wait for it or stop it there")
+    _write_focus(body.focus)
     return await get_focus()
 
 
@@ -1352,6 +1392,128 @@ def _ndjson(run):
         await task
 
     return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- TV (tv.py)
+class TvStart(BaseModel):
+    channel: int
+    program: Optional[int] = None
+
+
+class TvProgram(BaseModel):
+    program: int
+
+
+class TvRecord(BaseModel):
+    on: bool
+
+
+class TvScan(BaseModel):
+    channels: Optional[List[int]] = None        # None = all of 2-36
+
+
+@app.get("/api/tv")
+async def tv_info():
+    return S.tv.info()
+
+
+@app.get("/api/tv/spectrum")
+async def tv_spectrum():
+    """The TV channel's power spectrum, five times a second while watching; 204 when there is none."""
+    sp = S.tv.channel_spectrum()
+    return sp if sp else Response(status_code=204)
+
+
+@app.post("/api/tv/start")
+async def tv_start(body: TvStart):
+    """Watch RF channel `channel` (2-36). Pauses the voice session and holds the tuner until /api/tv/stop."""
+    try:
+        await S.tv.start(body.channel, body.program)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return S.tv.info()
+
+
+@app.post("/api/tv/stop")
+async def tv_stop():
+    await S.tv.stop()
+    return S.tv.info()
+
+
+@app.post("/api/tv/program")
+async def tv_program(body: TvProgram):
+    try:
+        await S.tv.select(body.program)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return S.tv.info()
+
+
+@app.post("/api/tv/record")
+async def tv_record(body: TvRecord):
+    try:
+        await S.tv.set_recording(body.on)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return S.tv.info()
+
+
+class TvDump(BaseModel):
+    seconds: float = 30
+
+
+@app.post("/api/tv/dump")
+async def tv_dump(body: TvDump):
+    """Save the next `seconds` (max 600) of the raw transport stream, all programs, to rxapp_data/tv/dumps."""
+    try:
+        return {"file": str(S.tv.dump(body.seconds))}
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/tv/scan")
+async def tv_scan(body: TvScan):
+    """Look for stations, channel by channel (about 1.5 s each). NDJSON: {"partial": {done, total, found}} per
+    channel, then {"done": [stations]}. The tuner and the voice session are put back afterwards."""
+    for n in body.channels or []:
+        if n not in tvmod.CHANNELS:
+            raise HTTPException(400, f"TV channels are {tvmod.CHANNELS[0]} to {tvmod.CHANNELS[-1]}")
+    return _ndjson(lambda emit: S.tv.find_stations(body.channels, on_progress=emit))
+
+
+@app.get("/api/tv/live/{name}")
+async def tv_live(name: str):
+    """The live picture as HLS: live.m3u8, its fMP4 header init.mp4 and its two-second segments."""
+    if not tvmod.LIVE_NAME.fullmatch(name):
+        raise HTTPException(404, "no such file")
+    f = S.tv.live_dir / name
+    if not f.exists():
+        raise HTTPException(404, "not live yet")
+    kind = {".m3u8": "application/vnd.apple.mpegurl", ".m4s": "video/iso.segment"}.get(f.suffix, "video/mp4")
+    return FileResponse(f, media_type=kind, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/tv/recordings")
+async def tv_recordings():
+    return tvmod.recordings(S.tv.rec_dir)
+
+
+@app.get("/api/tv/recordings/{name}")
+async def tv_recording(name: str):
+    if not tvmod.RECORDING_NAME.fullmatch(name) or not (S.tv.rec_dir / name).exists():
+        raise HTTPException(404, "no such recording")
+    return FileResponse(S.tv.rec_dir / name, media_type="video/mp4")
+
+
+@app.delete("/api/tv/recordings/{name}")
+async def tv_delete_recording(name: str):
+    if not tvmod.RECORDING_NAME.fullmatch(name) or not (S.tv.rec_dir / name).exists():
+        raise HTTPException(404, "no such recording")
+    if S.tv.recording and S.tv.recording.get("file") == name:
+        raise HTTPException(409, "still recording; stop it first")
+    (S.tv.rec_dir / name).unlink()
+    (S.tv.rec_dir / name).with_suffix(".json").unlink(missing_ok=True)
+    return {"ok": True}
 
 
 SURVEY_LAST = CONFIG.data_dir / "survey_last.json"

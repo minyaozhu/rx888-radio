@@ -364,6 +364,8 @@ class _FakeRx:
     def r828d_init(self): self._io()
     def set_lna_agc(self, *a): self._io()
     def set_mixer_agc(self, *a): self._io()
+    def set_lna_gain(self, *a): self._io()
+    def set_mixer_gain(self, *a): self._io()
     def set_vga_gain(self, *a): self._io()
     def standby(self, *a): self._io()
 
@@ -2295,3 +2297,293 @@ def test_p25_summary_falls_back_to_an_earlier_session(tmp_path):
     got = _earlier_summary(now)
     assert got["text"] == "newer" and got["session"] == "20260101-120000"
     assert _earlier_summary(tmp_path / "20260101-100000") is None        # nothing earlier
+
+
+# ---------------------------------------------------------------- TV (rxapp/tv.py)
+def test_tv_channel_frequencies():
+    from rxapp.tv import channel_center_hz, channel_low_hz
+    assert channel_low_hz(2) == 54e6 and channel_low_hz(4) == 66e6
+    assert channel_low_hz(5) == 76e6                       # 72-76 MHz isn't TV
+    assert channel_low_hz(7) == 174e6 and channel_low_hz(13) == 210e6
+    assert channel_low_hz(14) == 470e6 and channel_center_hz(20) == 509e6 and channel_low_hz(36) == 602e6
+    with pytest.raises(ValueError):
+        channel_low_hz(37)
+
+
+def _ts_packet(pid, payload, start=True, tei=False):
+    hdr = bytes([0x47, (0x80 if tei else 0) | (0x40 if start else 0) | (pid >> 8), pid & 0xFF, 0x10])
+    body = (b"\x00" + payload) if start else payload
+    return hdr + body + b"\xff" * (184 - len(body))
+
+
+def _section(tid, body):
+    n = len(body) + 5 + 4                                  # header after the length field, and the CRC
+    return bytes([tid, 0xB0 | (n >> 8), n & 0xFF, 0x00, 0x01, 0xC1, 0x00, 0x00]) + body + b"\0\0\0\0"
+
+
+def _vct_channel(name, major, minor, program, service_type=2, hidden=False):
+    b = (0xF << 28) | (major << 18) | (minor << 8) | 0x04
+    flags = (0x1000 if hidden else 0) | service_type
+    return (name.ljust(7, "\0").encode("utf-16-be") + b.to_bytes(4, "big") + bytes(4) + (1).to_bytes(2, "big")
+            + program.to_bytes(2, "big") + flags.to_bytes(2, "big") + (1).to_bytes(2, "big") + (0xFC00).to_bytes(2, "big"))
+
+
+def test_tv_reads_programs_and_names_from_the_transport_stream():
+    from rxapp.tv import TsMonitor
+    pat = _section(0x00, b"".join(p.to_bytes(2, "big") + (0xE000 | (0x30 + p)).to_bytes(2, "big") for p in (0, 3, 1, 4)))
+    chans = [_vct_channel("KAAA-HD", 26, 1, 1), _vct_channel("KAAA-SD", 26, 2, 3),
+             _vct_channel("GUIDE", 26, 9, 4, service_type=4, hidden=True)]
+    vct = bytes([0xC8, 0, 0, 0, 1, 0xC1, 0, 0, 0, len(chans)]) + b"".join(chans) + b"\0\0" + b"\0\0\0\0"
+    n = len(vct) - 3
+    vct = vct[:1] + bytes([0xF0 | (n >> 8), n & 0xFF]) + vct[3:]
+    # the VCT spans two packets; a packet with its error bit set is counted and not read
+    first, rest = vct[:150], vct[150:]
+    ts = (_ts_packet(0, pat) + _ts_packet(0x1FFB, first) + _ts_packet(0x1FFB, rest, start=False)
+          + _ts_packet(0x44, b"junk", tei=True))
+    ts = b"\x12" * 111 + ts + ts                           # the demodulator's output starts mid-packet
+    m = TsMonitor()
+    out = m.feed(ts[:300]) + m.feed(ts[300:700]) + m.feed(ts[700:])   # packets arrive split anywhere
+    assert m.skipped == 111 and out == ts[111:]
+    assert m.packets == 8 and m.bad == 2
+    assert m.pat == [1, 3, 4]
+    progs = m.programs
+    assert [(p["program"], p["name"], p["major"], p["minor"], p["kind"]) for p in progs] == \
+        [(1, "KAAA-HD", 26, 1, "tv"), (3, "KAAA-SD", 26, 2, "tv")]     # the hidden guide channel isn't listed
+
+
+def test_tv_station_search_tells_atsc1_from_atsc3():
+    import numpy as np
+    from rxapp.tv import channel_low_hz, classify
+    low = channel_low_hz(20)
+    f = (low + 3e6) + (np.arange(2048) - 1024) * 4101.5625
+    noise = np.full(2048, -88.0)
+    block = noise.copy()
+    block[(f > low + 0.2e6) & (f < low + 5.8e6)] = -70.0
+    atsc1 = block.copy()
+    atsc1[np.argmin(abs(f - (low + 309_441)))] = -55.0
+    assert classify(atsc1, f, low, 20) == {"channel": 20, "kind": "atsc1", "level_db": 18.0, "pilot_db": 15.0}
+    assert classify(block, f, low, 20)["kind"] == "atsc3"
+    assert classify(noise, f, low, 20) is None
+
+
+def test_tv_holds_the_tuner_against_other_features_when_it_cant_let_go():
+    """While the TV can't let go (a station search), other tabs get a clear refusal."""
+    from rxapp import radio as R
+    rd = R.Radio.__new__(R.Radio)
+    moved = []
+    rd.held_by, rd.band, rd.vhf_paused, rd.channels, rd.on_tuner_move = "tv", "vhf", False, {}, []
+    rd.on_takeover = None
+
+    async def retune(c):
+        moved.append(c)
+    rd.vhf = SimpleNamespace(retune=retune, center_hz=509e6, in_window=lambda f: True)
+    with pytest.raises(ValueError, match="TV tab"):
+        asyncio.run(rd.move_tuner(773.45e6))
+    with pytest.raises(ValueError, match="TV tab"):
+        asyncio.run(rd.switch_band("hf"))
+    asyncio.run(rd.move_tuner(515e6, by="tv"))
+    assert moved == [515e6]
+
+
+
+def test_tv_sets_the_tuner_agc_ceiling_while_it_holds_the_tuner_and_0_after(tmp_path, monkeypatch):
+    """TV sets its tuner AGC ceiling when it takes the tuner (0: 4 overloaded the ADC when a strong signal came) and
+    puts it back to 0, the voice session's setting, when it lets go."""
+    from rxapp import tv as T
+    monkeypatch.setattr(T, "PAUSE_SETTLE_SEC", 0)
+    monkeypatch.setattr(T, "TUNER_AGC_CEILING", 4)
+    gains, moves = [], []
+
+    async def set_gains(lna, mixer, lna_cap=None, mixer_cap=None):
+        gains.append((lna, mixer, lna_cap, mixer_cap))
+
+    async def move_tuner(c, by=None):
+        moves.append(c)
+    radio = SimpleNamespace(band="vhf", held_by=None, move_tuner=move_tuner,
+                            vhf=SimpleNamespace(center_hz=773.45e6, set_gains=set_gains))
+    focus = ["p25"]
+    tv = T.Tv(radio, SimpleNamespace(sweeping=False), tmp_path, get_focus=lambda: focus[0],
+              set_focus=lambda f: focus.__setitem__(0, f))
+    asyncio.run(tv._take_tuner(T.channel_center_hz(36)))
+    assert gains[-1] == (None, None, 4, 4)
+    asyncio.run(tv._give_back())
+    assert gains[-1] == (None, None, 0, 0) and moves[-1] == 773.45e6 and focus[0] == "p25"
+
+
+def test_another_tab_tuning_stops_the_tv_and_takes_the_tuner(tmp_path, monkeypatch):
+    """The Radio page tuning (or a voice focus) while the TV is on stops the TV and goes ahead, instead of failing;
+    the voice focus is left to that tab, and the TV page says why it stopped. A station search still refuses."""
+    from rxapp import radio as R, tv as T
+    monkeypatch.setattr(T, "PAUSE_SETTLE_SEC", 0)
+    rd = R.Radio.__new__(R.Radio)
+    moved = []
+    rd.held_by, rd.band, rd.vhf_paused, rd.channels, rd.on_tuner_move, rd.ctl = None, "vhf", False, {}, [], None
+
+    async def retune(c):
+        rd.vhf.center_hz = c
+        moved.append(c)
+
+    async def set_gains(*a):
+        pass
+    rd.vhf = SimpleNamespace(retune=retune, center_hz=773.45e6, in_window=lambda f: True, set_gains=set_gains)
+    focus = ["p25"]
+    tv = T.Tv(rd, SimpleNamespace(sweeping=False), tmp_path, get_focus=lambda: focus[0],
+              set_focus=lambda f: focus.__setitem__(0, f), event=lambda *a, **k: None)
+    rd.on_takeover = tv.taken_over
+    monkeypatch.setattr(R.RUNTIME, "save", lambda: None)
+
+    async def go():
+        await tv._take_tuner(T.channel_center_hz(36))
+        tv.state, tv.channel = "live", 36
+        assert rd.held_by == "tv" and focus[0] == "pause"
+        await rd.move_tuner(146.52e6)                   # the Radio page, tuning by hand
+        assert moved[-1] == 146.52e6 and rd.held_by is None and not tv.held
+        assert tv.state == "off" and "another tab" in tv.error and focus[0] == "pause"
+        await tv._take_tuner(T.channel_center_hz(36))
+        tv.state = "scanning"
+        with pytest.raises(ValueError, match="TV tab"):
+            await rd.move_tuner(146.52e6)
+    asyncio.run(go())
+
+
+def test_tv_gives_the_tuner_back_when_it_gives_up(tmp_path, monkeypatch):
+    """When the demodulator keeps failing, TV used to stay in error holding the tuner, so the voice session stayed
+    paused until someone pressed Stop. Now it lets go, and the error stays on the page."""
+    from rxapp import tv as T
+    monkeypatch.setattr(T, "PAUSE_SETTLE_SEC", 0)
+    moves = []
+
+    async def set_gains(*a):
+        pass
+
+    async def move_tuner(c, by=None):
+        moves.append(c)
+    radio = SimpleNamespace(band="vhf", held_by=None, move_tuner=move_tuner, ctl=None,
+                            vhf=SimpleNamespace(center_hz=773.45e6, set_gains=set_gains))
+    focus = ["p25"]
+    tv = T.Tv(radio, SimpleNamespace(sweeping=False), tmp_path, get_focus=lambda: focus[0],
+              set_focus=lambda f: focus.__setitem__(0, f), event=lambda *a, **k: None)
+
+    async def go():
+        await tv._take_tuner(T.channel_center_hz(36))
+        assert focus[0] == "pause" and radio.held_by == "tv"
+        tv.state, tv.error = "error", "the demodulator keeps failing"
+        await tv._give_up(tv._gen)
+    asyncio.run(go())
+    assert not tv.held and radio.held_by is None and moves[-1] == 773.45e6 and focus[0] == "p25"
+    assert tv.state == "error" and tv.error == "the demodulator keeps failing"
+
+
+def test_tv_api_serves_only_its_own_files(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from rxapp import server
+    from rxapp.tv import Tv
+    tv = Tv(SimpleNamespace(), SimpleNamespace(), tmp_path, get_focus=lambda: None, set_focus=lambda f: None)
+    tv.live_dir.mkdir(parents=True)
+    (tv.live_dir / "live.m3u8").write_text("#EXTM3U\n")
+    (tmp_path / "secret.txt").write_text("no")
+    tv.rec_dir.mkdir(parents=True)
+    (tv.rec_dir / "20261128-180000-ch20-26.1.mp4").write_bytes(b"\0" * 10)
+    (tv.rec_dir / "20261128-180000-ch20-26.1.json").write_text('{"file": "20261128-180000-ch20-26.1.mp4", "started": 1}')
+    monkeypatch.setattr(server.S, "tv", tv, raising=False)
+    c = TestClient(server.app, client=("127.0.0.1", 50000))
+    r = c.get("/api/tv/live/live.m3u8")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.apple.mpegurl")
+    assert c.get("/api/tv/live/..%2F..%2Fsecret.txt").status_code == 404
+    assert c.get("/api/tv/live/seg00001.m4s").status_code == 404          # not written yet
+    (tv.live_dir / "init.mp4").write_bytes(b"\0" * 8)
+    (tv.live_dir / "seg00001.m4s").write_bytes(b"\0" * 8)
+    assert c.get("/api/tv/live/init.mp4").headers["content-type"] == "video/mp4"
+    assert c.get("/api/tv/live/seg00001.m4s").headers["content-type"] == "video/iso.segment"
+    (tv.live_dir / "seg00002.ts").write_bytes(b"\0" * 8)
+    assert c.get("/api/tv/live/seg00002.ts").status_code == 404           # only the names the encoder writes
+    assert [x["file"] for x in c.get("/api/tv/recordings").json()] == ["20261128-180000-ch20-26.1.mp4"]
+    assert c.get("/api/tv/recordings/20261128-180000-ch20-26.1.mp4").status_code == 200
+    assert c.get("/api/tv/recordings/..%2Fsecret.txt").status_code == 404
+    tv.recording = {"file": "20261128-180000-ch20-26.1.mp4"}
+    assert c.delete("/api/tv/recordings/20261128-180000-ch20-26.1.mp4").status_code == 409
+    tv.recording = None
+    assert c.delete("/api/tv/recordings/20261128-180000-ch20-26.1.mp4").status_code == 200
+    assert c.get("/api/tv/recordings").json() == []
+
+
+def test_tv_iq_keeps_samples_aligned_across_lost_packets():
+    import struct
+    import numpy as np
+    from rxapp.tv_iq import Depacketizer
+
+    def pkt(seq, ts, samples, ssrc=77):
+        return struct.pack("!BBHII", 0x80, 81, seq, ts, ssrc) + np.asarray(samples, "<c8").tobytes()
+    a, b, c = ((np.arange(3) + 1j) * k for k in (1, 2, 3))
+    dp, out = Depacketizer(77), bytearray()
+    for p in (pkt(1, 1000, a), pkt(3, 1006, c), pkt(2, 1003, b), pkt(4, 1009, a, ssrc=5)):
+        dp.feed(bytearray(p), len(p), out)          # 2 lost (arrives late), 4 another stream's
+    x = np.frombuffer(bytes(out), "<c8")
+    assert np.array_equal(x, np.concatenate([a, np.zeros(3), c]))     # the gap filled with 3 zero samples
+    assert (dp.packets, dp.lost, dp.gaps) == (2, 3, 1)
+
+
+
+def test_tv_iq_float16_stays_aligned_and_comes_out_as_float32():
+    """radiod's F16LE: 4 bytes a complex sample on the wire, a gap filled with that many zero samples, and the
+    demodulator still gets complex float32."""
+    import struct
+    import numpy as np
+    from rxapp.tv_iq import Depacketizer, F16_SAMPLE, to_f32
+
+    def pkt(seq, ts, samples):
+        iq = np.asarray(samples, np.complex64).view(np.float32).astype("<f2")
+        return struct.pack("!BBHII", 0x80, 122, seq, ts, 77) + iq.tobytes()
+    a, c = np.array([1 + 2j, 3 - 4j, 0.5j], np.complex64), np.array([-1, 2j, 0.25], np.complex64)
+    dp, out = Depacketizer(77, F16_SAMPLE), bytearray()
+    for p in (pkt(1, 500, a), pkt(3, 505, c)):              # 2 samples lost between them
+        dp.feed(bytearray(p), len(p), out)
+    x = np.frombuffer(to_f32(out, True), "<c8")
+    assert np.array_equal(x, np.concatenate([a, np.zeros(2, np.complex64), c]))
+    assert (dp.lost, dp.gaps) == (2, 1)
+    assert to_f32(b"\x00" * 16, False) == b"\x00" * 16      # float32 passes through
+
+
+def test_tv_fills_holes_in_the_sound_so_it_stays_with_the_picture():
+    """Chrome plays the sound's samples back to back: a hole left by a lost AC-3 frame would put the sound ahead
+    of the picture. The encoders fill holes with silence."""
+    from rxapp.tv import video_args
+    a = video_args(3, "ffmpeg")
+    af = a[a.index("-af") + 1]
+    assert af.startswith("aresample=") and "async=1" in af and "min_hard_comp=0.01" in af
+    assert a.index("-af") < a.index("-c:a")
+
+def test_tv_takes_out_packets_the_demodulator_could_not_correct():
+    from rxapp.tv import strip_bad
+    good = _ts_packet(0x31, b"picture")
+    bad = _ts_packet(0x31, b"garbage", tei=True)
+    lost = b"\x00" + good[1:]                              # no sync byte
+    assert strip_bad(good + bad + good + lost) == good + good
+    assert strip_bad(good * 3) == good * 3
+
+
+def test_tv_spectrum_comes_out_the_right_way_round(tmp_path):
+    """tv_iq's spectrum is of the IQ as received; the IF flips it, so a tone 1 MHz above the IF centre is 1 MHz
+    *below* the channel centre on air, and that's where the page must draw it."""
+    import base64
+    from rxapp import tv_iq
+    from rxapp.tv import Tv, channel_center_hz, FS
+    t = np.arange(tv_iq.SPEC_FRAMES * tv_iq.SPEC_BINS)
+    iq = (np.exp(2j * np.pi * 1e6 / FS * t) + 1e-3).astype(np.complex64)
+    sc = tv_iq.SpecCollector()
+    db = sc.feed(iq.tobytes(), now=100.0)
+    assert db is not None and len(db) == tv_iq.SPEC_BINS
+    bin_hz = FS / tv_iq.SPEC_BINS
+    assert abs((int(np.argmax(db)) - tv_iq.SPEC_BINS // 2) * bin_hz - 1e6) <= bin_hz
+    assert sc.feed(iq.tobytes(), now=100.1) is None                  # not again until SPEC_SEC has passed
+
+    tv = Tv(SimpleNamespace(), SimpleNamespace(), tmp_path, get_focus=lambda: None, set_focus=lambda f: None)
+    tv.channel = 20
+    line = b"spec " + base64.b64encode(db.astype("<f2").tobytes()) + b"\n"
+    tv._iq_stats(SimpleNamespace(stderr=[line, b"stats 10 0 0\n"]))
+    sp = tv.channel_spectrum()
+    f = sp["center_hz"] - sp["span_hz"] / 2 + (np.argmax(sp["db"]) + 0.5) * sp["span_hz"] / len(sp["db"])
+    assert abs(f - (channel_center_hz(20) - 1e6)) <= bin_hz
+    assert sp["channel_hz"][0] < sp["pilot_hz"] < sp["center_hz"] and tv.iq["packets"] == 10
+    tv.spec = (tv.spec[0] - 5, tv.spec[1])
+    assert tv.channel_spectrum() is None                                       # stale

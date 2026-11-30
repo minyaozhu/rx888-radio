@@ -38,6 +38,7 @@ or the SoapySDDC scripts.
 | **Airband** (with `voice_session.py`) | Every airband channel in the tuner's 8.4 MHz window recorded and transcribed at once, alternating between the NorCal approach and Bay Area tower windows; a live map page with all Bay Area airports. See [Airband](#airband). |
 | **Public safety** (with `voice_session.py`) | CHP's low band (HF input) and VHF-high conventional channels, recorded and transcribed; digital transmissions logged, not decoded; 7-day retention. See [Public safety](#public-safety). |
 | **SSTV** (server-side) | Watches the SSTV calling frequencies (3.845 and 7.171 MHz LSB; 14.230, 14.233, 21.340, 28.680 MHz USB) and decodes every picture into a gallery, with the audio kept. |
+| **TV** | Over-the-air ATSC 1.0 TV from the VHF tuner: *Find stations*, pick a channel and one of its programs, watch it in the page (GNU Radio's 8VSB receiver, ffmpeg to HLS), *Record* to MP4, with the channel's spectrum and waterfall. Holds the tuner and pauses the voice session while on; another tab tuning stops it. See [Broadcast TV](#broadcast-tv). |
 | **History** | Occupancy per channel, detections over time, receiver health (IF power, RF gain, spectrum rate, ADC overloads), event log: `/api/occupancy/{band}`, `/api/timeline/{band}`, `/api/health/history`, `/api/events`. |
 | **SSB voice** | Known HF voice channels (amateur nets and calling frequencies, Pacific aviation and VOLMET, USAF HFGCS, Coast Guard) with a voice-band signal check, and conversations found anywhere in the amateur phone bands. See [SSB voice](#ssb-voice). |
 | **Recovery** | A supervisor restarts radiod when it stops answering (USB unplug, crash) and re-creates every channel with the same SSRC; open pages reconnect and re-create their channel. |
@@ -513,6 +514,88 @@ the feed doesn't list). No hops while the receiver is on an HF window or paused.
 Reception: an earlier antenna heard nothing at 1090 MHz. With the current one (November 2026) a 2 s hop
 gets a few messages, from the nearest aircraft: enough to mark some planes, not a full picture.
 
+## Broadcast TV
+
+The **TV** tab (`tv.html`, `rxapp/tv.py`) plays over-the-air ATSC 1.0 TV and records it. A US TV channel is 6 MHz
+wide and fits in the tuner's 8.4 MHz window, so radiod hands the whole channel over as one 8 MS/s IQ channel
+centred on the IF (complex float, ±3.2 MHz filter). From there, one process each:
+
+    radiod --IQ--> rxapp/tv_iq.py --> rxapp/tv_atsc.py (GNU Radio's 8VSB receiver) --MPEG-TS--> rxapp
+        --> ffmpeg: H.264 + AAC as HLS (fMP4 segments) in rxapp_data/tv/live (what the page plays, with hls.js)
+        --> ffmpeg: the same as an MP4 in rxapp_data/tv/recordings (while recording)
+
+- **Programs.** A channel carries several programs (26.1, 26.3...); rxapp reads their numbers and names from the
+  station's PSIP virtual channel table (PID 0x1FFB) and the page shows one button each. The first one plays.
+  Switching restarts only the picture's encoder (~3 s).
+- **Tuning.** RF channels 2–36 (54–608 MHz; 37 and up went to the 600 MHz auction). The tuner's IF is below
+  the signal, which flips the spectrum; `tv_atsc.py --invert` puts it back. The receiver locks on in 5–20 s.
+- **Finding stations.** *Find stations* tunes to each channel for about 1.5 s and looks at the spectrum: an
+  ATSC 1.0 station is a flat 6 MHz block with its pilot 309 kHz above the lower edge; a block without a pilot is
+  marked *ATSC 3.0?* (OFDM, not decodable here). The list is kept in `rxapp_data/tv/stations.json`.
+  From this antenna (28 Nov 2026): channels 5, 19, 20, 22, 35 and 36.
+- **Recording.** *Record* writes the program being watched as a fragmented MP4 (H.264 CRF 21, AAC 160 kb/s,
+  deinterlaced), so a recording cut short still plays. About 45 MB a minute at 720p60. The recordings list plays,
+  downloads and deletes them.
+- **Spectrum.** In the top right corner, like the other tabs' spectrum tiles (same size and ☀ / ☾ theme), the
+  channel's 8 MHz as `tv_iq` receives it: 1,024 bins (7.8 kHz), 32 FFTs
+  averaged, five times a second (`spec` lines on its stderr), turned the right way round (the IF flips it), with
+  a waterfall, the channel's edges and its pilot marked. The readout gives the in-band level, how far the pilot
+  stands above the data, and the ripple across the channel: a flat channel is within about ±2 dB, and
+  multipath shows as dips. It costs next to no CPU, and leaves the receiver's shared spectrum view alone.
+- **The tuner.** Watching or searching holds the tuner: the voice session is paused (focus `pause`) and its
+  focus is put back on Stop. Another tab that needs the tuner takes it: a tuner move or band switch from
+  elsewhere (Radio page tuning, a scan, a channel outside the window) or a voice focus change stops the TV first
+  (`Radio.on_takeover` → `Tv.taken_over`), leaves the focus to that tab, and the TV page says "stopped: another
+  tab took the tuner". Only a station search refuses (409/400) until it finishes. Spectrum sweeps wait while
+  the TV holds the tuner. TV also lets go when it gives up after 5 demodulator restarts.
+- **The IQ.** `tv_iq.py` receives radiod's RTP itself rather than through `pcmrecord -c`: after lost packets
+  pcmrecord could leave the IQ shifted by part of a sample, and the demodulator then never locked again (100%
+  errors until restarted). tv_iq fills a gap in the RTP timestamps (which count complex samples) with that many
+  zero samples, and drains the socket into a 2 s buffer from a thread of its own: macOS caps a socket's buffer at
+  8 MB (0.13 s of IQ), and GNU Radio, sharing the CPU, pauses longer than that now and then. It reports what was
+  lost; the page shows it as *IQ lost*.
+- **CPU.** About 4.5 of the Mac's cores while watching (demodulator 2.0, radiod 1.4, ffmpeg 0.6, kernel 0.4,
+  tv_iq 0.3); no thread of the demodulator is busier than ~40% of a core, and tv_iq loses nothing, so it keeps
+  up. Two savings were measured offline on a 12 s recording of channel 36 (clean, and with noise down to the
+  threshold) and are kept as options, not used: radiod's 16-bit floats (`ENCODING_F16`, `tv_iq.py --f16`; half
+  the 64 MB/s, every packet decoded the same as 32-bit) and 1.25 samples a symbol (`tv_atsc.py --sps 1.25`; 13%
+  less demodulator CPU, faster to settle on weak signals). Together they took 4.8 → 4.2 cores live, but TV lost
+  lock often that evening, so both were put back to rule them out; it kept losing lock without them (3 times in
+  5 minutes, with a clean spectrum), so they weren't the cause, but they stay off until that is understood.
+- **Tuner gain.** TV kept losing lock for 15–25 s every minute or two on a clean, steady signal. Saving the IQ
+  around a loss and replaying it showed why: the channel sat only 2–4 dB above the point where 8VSB decoding
+  fails (about 22 dB over the noise; failure at 18–20 dB), and now and then dropped 2–4 dB across the whole
+  channel in a third of a second while the noise stayed put. The noise is set after the R828D's LNA and mixer,
+  whose AGC ran with its gain code (which it treats as a ceiling) at 0, the init value. Raising the ceiling to 4
+  while TV held the tuner took channel 36's errors from 0.73% to 0.01% in a minute, but over an hour it only cut
+  the losses from about 36 to about 21 an hour, and then a strong signal overloaded the ADC (37 million samples)
+  and TV gave up. So the ceiling stays 0 (`TUNER_AGC_CEILING`); the real fix is more signal (antenna aimed at the
+  transmitters, or a preamp). Fixed gain instead of AGC overloaded the ADC too.
+  `POST /api/vhf/tuner_gain {lna, mixer, lna_cap, mixer_cap}` sets it by hand for tests (not saved).
+- **Giving up.** After 5 demodulator restarts in a row TV shows "the demodulator keeps failing" and gives the
+  tuner back, so the voice session resumes without anyone pressing Stop.
+- **Sound in step with the picture.** An AC-3 frame lost to reception leaves a 32 ms hole in the sound's
+  timeline. Chrome plays sound samples back to back, so every hole put the sound further ahead of the picture
+  (8.5 s of holes in 100 s of channel 20 with a fade). ffmpeg fills holes over 10 ms with silence
+  (`aresample=async=1:min_hard_comp=0.01`), which moves no sound, only fills: the live audio is then frame after
+  frame with no gaps, in step with the picture. Recordings get the same.
+- **fMP4, not MPEG-TS, segments.** Given TS segments, hls.js rebuilds the AAC header itself and, in Chrome,
+  labels plain AAC-LC as HE-AAC (`mp4a.40.5`). A few seconds in, Chrome's decoder then turns every 21 ms frame
+  into twice as many samples and plays it an octave low: speech muffled past understanding, though ffmpeg's own
+  decode of the same segments was perfect. Measured in the page: from the third second on, every 10 ms of what
+  Chrome played matched the stream an octave down (r = 0.98) and the sound's centroid fell from 850 to 480 Hz.
+  With fMP4 segments hls.js passes ffmpeg's header (`mp4a.40.2`) through untouched.
+- **Diagnosis.** `POST /api/tv/dump {seconds}` saves the raw transport stream (every program, errors and all)
+  to `rxapp_data/tv/dumps`; `GET /api/tv` also reports `iq` (packets, lost ms, gaps) and the encoders' dropped
+  chunks.
+- **Needs** radiod with the `estimate_noise` fix in `ka9q/ka9q-radio-macos.patch` (an unpatched radiod crashes on
+  any channel wider than about 2 MS/s), `brew install gnuradio ffmpeg` (rxapp finds GNU Radio's Python from
+  `gnuradio-companion`'s first line, or `RXAPP_GR_PYTHON`). The page lists what's missing.
+
+`GET /api/tv`, `POST /api/tv/start {channel, program?}`, `/api/tv/stop`, `/api/tv/program {program}`,
+`/api/tv/record {on}`, `/api/tv/scan` (NDJSON progress), `GET /api/tv/live/{live.m3u8|init.mp4|segNNNNN.m4s}`, `GET /api/tv/spectrum`,
+`GET/DELETE /api/tv/recordings[/{file}]`, `POST /api/tv/dump {seconds}`.
+
 ## Design notes
 
 - **No mDNS.** radiod derives each multicast address from its name (`make_maddr`, an FNV-1 hash);
@@ -556,6 +639,7 @@ gets a few messages, from the nearest aircraft: enough to mark some planes, not 
 | POST | `/api/scan/{band}/stream` | the same scan as NDJSON: `{"partial": [hits]}` as found, then `{"done": result}` or `{"error": msg}` |
 | POST | `/api/scans/stream` `{bands}` | several HF bands scanned at the same time (each is ~2 s of waiting for radiod's ~10 spectrum frames a second, so 8 bands take ~4 s, not ~19 s); a band's result per partial |
 | POST | `/api/ssb/check/stream`, `/api/broadcast/fm/stereo/stream` | the SSB channel check and FM stereo probe, streamed the same way |
+| GET/POST | `/api/tv`, `/api/tv/start`, `/api/tv/stop`, `/api/tv/record`, `/api/tv/scan` | broadcast TV (see [Broadcast TV](#broadcast-tv)) |
 | GET/POST/DELETE | `/api/schedules`, `/api/watches` | server-side monitoring |
 | GET | `/api/occupancy/{band}`, `/api/timeline/{band}`, `/api/health/history` | dashboard data |
 | WS | `/ws/audio/{ssrc}` | u32 sample rate + int16 LE PCM per frame |

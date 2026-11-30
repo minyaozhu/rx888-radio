@@ -112,6 +112,8 @@ class Radio:
         self.vhf = Vhf()
         self.on_tuner_move = []          # async callbacks (the spectrum follows the tuner)
         self.vhf_paused = False          # a VHF sweep owns the tuner; VHF channels are parked
+        self.held_by: Optional[str] = None   # a feature that needs the tuner where it put it (the TV); others can't move it
+        self.on_takeover = None              # async callback: another tab wants the tuner; the holder lets go if it can
         self.store_event = lambda kind, **kw: None
         self._agc_checks = set()         # _ensure_agc tasks (kept so they aren't garbage-collected mid-run)
         self._agc_sem = asyncio.Semaphore(4)   # a band switch reopens ~50 channels: check a few at a time, not
@@ -299,10 +301,22 @@ class Radio:
         else:
             await self.move_tuner(freq_hz)
 
-    async def move_tuner(self, center_hz: float):
-        """Retune the VHF tuner so center_hz sits at the IF, and re-map the VHF channels."""
+    async def _take_over(self, by: Optional[str]):
+        """Another tab wants the tuner: the holder (the TV) stops and gives it back if it can, else refuse."""
+        if self.held_by and by != self.held_by and self.on_takeover is not None:
+            await self.on_takeover()
+        self._check_hold(by)
+
+    def _check_hold(self, by: Optional[str]):
+        if self.held_by and by != self.held_by:
+            raise ValueError(f"the tuner is in use by the {self.held_by.upper()} tab; stop it there first")
+
+    async def move_tuner(self, center_hz: float, by: Optional[str] = None):
+        """Retune the VHF tuner so center_hz sits at the IF, and re-map the VHF channels. While a feature holds the
+        tuner (held_by), only it may move it (by=)."""
+        await self._take_over(by)
         await self.vhf.retune(center_hz)
-        if self.band == "vhf" and not self.vhf_paused:     # come back here after a restart, not where the input last switched
+        if self.band == "vhf" and not self.vhf_paused and not by:   # come back here after a restart (not to a TV channel)
             RUNTIME.vhf_center_hz = self.vhf.center_hz
             RUNTIME.save()
         for ch in list(self.channels.values()):
@@ -318,11 +332,12 @@ class Radio:
         for cb in self.on_tuner_move:
             await cb()
 
-    async def switch_band(self, band: str, center_hz: Optional[float] = None):
+    async def switch_band(self, band: str, center_hz: Optional[float] = None, by: Optional[str] = None):
         if band not in ("hf", "vhf"):
             raise ValueError("band is hf or vhf")
         if band == self.band and (band == "hf" or center_hz is None):
             return
+        await self._take_over(by)
         for ch in self.active():
             await self._close(ch)
         self.vhf_paused = False

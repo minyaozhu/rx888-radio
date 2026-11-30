@@ -42,6 +42,13 @@ class Vhf:
         self.locked = None
         self._rx = None
         self._lock = threading.Lock()
+        # the tuner's first two stages: None = the chip's own AGC (the default), or a fixed gain code 0-15
+        self.lna: Optional[int] = None
+        self.mixer: Optional[int] = None
+        # with the AGC on, the gain code still matters: the chip treats it as a ceiling (measured: code 15 under
+        # AGC gave ~20 dB more out of the tuner than code 0, the init value)
+        self.lna_cap = 0
+        self.mixer_cap = 0
 
     # -- frequency mapping ---------------------------------------------------
     def to_if(self, rf_hz: float) -> float:
@@ -97,8 +104,7 @@ class Vhf:
             rx.enter_vhf(HF_GPIO, False)
             rx.clkb_on(rx888_vhf.R828D_REF_HZ)
             rx.r828d_init()
-            rx.set_lna_agc(True)
-            rx.set_mixer_agc(True)
+            self._apply_gains(rx)
             rx.set_vga_gain(RUNTIME.vga)
             self.if_hz = rx.if_hz
             self.locked = rx.r828d_set_freq(int(center_hz))
@@ -127,6 +133,30 @@ class Vhf:
             self.active = False
         log.info("VHF off, back to HF")
 
+    def _apply_gains(self, rx):
+        # AGC bits: 1 = the chip sets the gain (bench-confirmed polarity, see rx888_vhf.R828D_INIT)
+        rx.set_lna_gain(self.lna_cap if self.lna is None else self.lna)
+        rx.set_lna_agc(self.lna is None)
+        rx.set_mixer_gain(self.mixer_cap if self.mixer is None else self.mixer)
+        rx.set_mixer_agc(self.mixer is None)
+
+    def _set_gains(self, lna, mixer, lna_cap=None, mixer_cap=None):
+        with self._lock:
+            self.lna = None if lna is None else max(0, min(15, int(lna)))
+            self.mixer = None if mixer is None else max(0, min(15, int(mixer)))
+            if lna_cap is not None:
+                self.lna_cap = max(0, min(15, int(lna_cap)))
+            if mixer_cap is not None:
+                self.mixer_cap = max(0, min(15, int(mixer_cap)))
+            if self._rx is not None and self.active:
+                try:
+                    self._apply_gains(self._rx)
+                except (usb.core.USBError, SystemExit, OSError) as e:
+                    log.warning("VHF tuner gain: %s", e)
+                    self._drop_handle()
+        log.info("VHF tuner gain: LNA %s, mixer %s", f"auto (code {self.lna_cap})" if self.lna is None else self.lna,
+                 f"auto (code {self.mixer_cap})" if self.mixer is None else self.mixer)
+
     def _set_vga(self, vga):
         with self._lock:
             if self._rx is not None and self.active:
@@ -152,6 +182,14 @@ class Vhf:
     async def set_vga(self, vga):
         await asyncio.to_thread(self._set_vga, vga)
 
+    async def set_gains(self, lna: Optional[int], mixer: Optional[int], lna_cap: Optional[int] = None,
+                        mixer_cap: Optional[int] = None):
+        """Fix the tuner's LNA and/or mixer gain (code 0-15), or None to leave it to the chip's AGC, which then
+        uses lna_cap / mixer_cap (0-15; None keeps the current one) as its ceiling."""
+        await asyncio.to_thread(self._set_gains, lna, mixer, lna_cap, mixer_cap)
+
     def info(self):
         return {"active": self.active, "center_hz": self.center_hz, "if_hz": self.if_hz,
-                "locked": self.locked, "window_hz": WINDOW_HZ, "vga": RUNTIME.vga}
+                "locked": self.locked, "window_hz": WINDOW_HZ, "vga": RUNTIME.vga,
+                "lna": f"auto/{self.lna_cap}" if self.lna is None else self.lna,
+                "mixer": f"auto/{self.mixer_cap}" if self.mixer is None else self.mixer}

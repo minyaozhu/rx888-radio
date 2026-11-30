@@ -179,7 +179,7 @@ class Spectrum:
 
     @property
     def wants_sweep(self):
-        return self.vhf and self.span_hz > LIVE_VHF_SPAN + 1
+        return self.vhf and self.span_hz > LIVE_VHF_SPAN + 1 and not getattr(self.radio, "held_by", None)   # a sweep moves the tuner
 
     async def configure(self, center_hz: Optional[float] = None, bin_hz: Optional[float] = None):
         """Move or zoom the view (RF frequencies)."""

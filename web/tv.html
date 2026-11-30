@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Broadcast TV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F2F4EE; --panel:#FFFFFF; --ink:#1D2833; --muted:#5A6774; --line:#CBD3D8;
+  --magenta:#A3316F; --series:#2A5A93; --good:#2E7B57; --warn:#B26E12; --rec:#C0392B;
+  --chip:#EEF1EC; --shadow:0 1px 2px rgba(29,40,51,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0E151B; --panel:#151F27; --ink:#E4EAEE; --muted:#93A2AE; --line:#2B3843;
+    --magenta:#E07BB2; --series:#5A8FD8; --good:#6CC99A; --warn:#E0A64E; --rec:#F06A5C;
+    --chip:#1C2832; --shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0E151B; --panel:#151F27; --ink:#E4EAEE; --muted:#93A2AE; --line:#2B3843;
+  --magenta:#E07BB2; --series:#5A8FD8; --good:#6CC99A; --warn:#E0A64E; --rec:#F06A5C;
+  --chip:#1C2832; --shadow:none;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;padding:0 20px;margin:0}
+@media (max-width:600px){body{padding:0 16px}}
+.wrap{max-width:1475px;margin:0 auto;padding-block:28px 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.wrap > *{min-width:0}
+header{display:grid;gap:6px}
+.eyebrow{font:600 13px/1 "Barlow Condensed",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--magenta)}
+h1{font:700 clamp(34px,5vw,54px)/1 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.01em;margin:0}
+h2{font:700 13px/1 "Barlow Condensed",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+.sub{color:var(--muted);max-width:80ch;margin:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow);padding:16px 18px}
+.notice{border-left:3px solid var(--warn);padding:8px 14px;color:var(--muted);max-width:90ch}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+button,select{font:600 13px/1 "IBM Plex Mono",ui-monospace,monospace;background:transparent;color:var(--ink);
+  border:1px solid var(--line);border-radius:4px;padding:7px 11px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--magenta);border-color:var(--magenta);color:#fff}
+button.rec{border-color:var(--rec);color:var(--rec)}
+button.rec.on{background:var(--rec);color:#fff}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(320px,1fr);gap:22px}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+video{width:100%;aspect-ratio:16/9;background:#000;border-radius:4px;display:block}
+.facts{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;font:500 13px/1.3 "IBM Plex Mono",monospace}
+.facts b{font-weight:500;color:var(--muted);margin-right:6px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--muted);vertical-align:1px}
+.dot.live{background:var(--good)} .dot.wait{background:var(--warn)} .dot.err{background:var(--rec)}
+.progs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.prog{background:var(--chip);border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer;
+  font:500 13px/1.2 "IBM Plex Mono",monospace;color:var(--ink);text-align:left}
+.prog[aria-pressed="true"]{border-color:var(--magenta);box-shadow:inset 0 0 0 1px var(--magenta)}
+.prog small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+table{width:100%;border-collapse:collapse;font:500 13px/1.3 "IBM Plex Mono",monospace}
+th{font:600 11px/1 "Barlow Condensed",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+.tag{white-space:nowrap;font-size:11px;padding:2px 6px;border-radius:3px;border:1px solid var(--line);color:var(--muted)}
+.tag.ok{border-color:var(--good);color:var(--good)}
+.empty{color:var(--muted);font-size:14px}
+.bar{height:4px;background:var(--chip);border-radius:2px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--magenta);width:0}
+.msg{font:500 13px "IBM Plex Mono",monospace;color:var(--rec);min-height:1.3em;margin-top:8px}
+.rectime{font:600 13px "IBM Plex Mono",monospace;color:var(--rec)}
+.reclist video{margin-top:8px;max-height:360px}
+.scroll{overflow-x:auto}
+header.mini{display:flex;gap:16px 24px;align-items:flex-start}
+header.mini>.mini-left{display:grid;gap:6px;flex:1 1 auto;min-width:0}
+.minispec{flex:0 0 708px;border:1px solid var(--spec-border);border-radius:6px;background:var(--spec-bg);overflow:hidden;
+  color:var(--spec-text);font:11px ui-monospace,Menlo,monospace}
+.minispec .ms-bar{display:flex;gap:8px 14px;align-items:center;padding:5px 8px;background:var(--spec-bar);border-bottom:1px solid var(--spec-border)}
+.minispec .ms-bar b{font:600 12px -apple-system,system-ui,sans-serif;color:var(--spec-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.minispec .ms-read{white-space:nowrap;color:var(--spec-muted);overflow:hidden;text-overflow:ellipsis}
+.minispec .ms-read em{font-style:normal;color:var(--spec-text)}
+.minispec .ms-st{margin-left:auto;white-space:nowrap;color:var(--spec-muted)}
+.minispec .ms-st.live{color:var(--spec-live)}
+.minispec canvas{display:block;width:100%}
+#spec{height:120px} #wf{height:105px}
+@media (max-width:1272px){header.mini{flex-direction:column}.minispec{flex:none;width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mini">
+    <div class="mini-left">
+    <div class="eyebrow">VHF / UHF tuner · ATSC 1.0</div>
+    <h1>Broadcast TV</h1>
+    <p class="sub">Over-the-air TV decoded on this Mac: the tuner takes one 6 MHz channel, GNU Radio demodulates it,
+    and the page plays the program you pick. Watching or searching holds the tuner, so the voice session
+    (P25, airband, public safety) pauses until you press Stop.</p>
+    </div>
+    <div class="minispec" id="specBox">
+      <div class="ms-bar" id="specBar"><b id="specLabel">TV channel</b><span class="ms-read" id="specFacts"></span><span class="ms-st" id="specSt">off</span></div>
+      <canvas id="spec" role="img" aria-label="Power spectrum of the TV channel"></canvas>
+      <canvas id="wf" role="img" aria-label="Waterfall of the TV channel, newest at the top"></canvas>
+    </div>
+  </header>
+  <div class="notice" id="missing" hidden></div>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="h-watch">
+      <h2 id="h-watch">Watch</h2>
+      <div class="row">
+        <label class="mono" for="chan">Channel</label>
+        <select id="chan"></select>
+        <button class="primary" id="watch">Watch</button>
+        <button id="stop" disabled>Stop</button>
+        <span style="flex:1"></span>
+        <button class="rec" id="rec" disabled aria-pressed="false">● Record</button>
+        <span class="rectime" id="rectime"></span>
+      </div>
+      <div class="progs" id="progs" aria-label="Programs on this channel"></div>
+      <div style="margin-top:12px"><video id="video" controls playsinline muted></video></div>
+      <div class="facts" id="facts"></div>
+      <div class="msg" id="msg" role="status"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-st">
+      <h2 id="h-st">Stations</h2>
+      <div class="row">
+        <button id="scan">Find stations</button>
+        <span class="mono empty" id="scanNote"></span>
+      </div>
+      <div class="bar" id="scanBar" hidden><i></i></div>
+      <div class="scroll" style="margin-top:10px">
+        <table><thead><tr><th>Ch</th><th>MHz</th><th>Type</th><th class="num">Level</th><th></th></tr></thead>
+          <tbody id="stations"></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel reclist" aria-labelledby="h-rec">
+    <h2 id="h-rec">Recordings</h2>
+    <div class="scroll">
+      <table><thead><tr><th>Started</th><th>Program</th><th class="num">Length</th><th class="num">Size</th><th></th></tr></thead>
+        <tbody id="recs"></tbody></table>
+    </div>
+    <div id="player"></div>
+  </section>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
+<script src="ndjson.js"></script>
+<script src="spectheme.js"></script>
+<script src="tv.js"></script>
+</body>
+</html>
