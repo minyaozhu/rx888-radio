@@ -105,13 +105,20 @@ td{border-top:1px solid var(--line);padding:5px 10px;white-space:nowrap}
 td.num{text-align:right}
 tr.k-spur td{color:var(--muted)}
 .chart .empty{font:500 14px "IBM Plex Mono",monospace;fill:var(--muted)}
+.titlerow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px}
+.seg.modes{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg.modes a{display:inline-block;padding:9px 18px;color:var(--ink);text-decoration:none;font:600 14px/1 "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.seg.modes a:hover{background:var(--bg)}
+.seg.modes a.on{background:var(--ink);color:var(--bg)}
+.seg.modes a:focus-visible{outline:2px solid var(--magenta);outline-offset:-2px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="eyebrow"><a href="index.html" target="_top" style="color:inherit">rxapp</a> · L-band survey · RX-888</div>
-    <h1>What's on 1.0–1.7 GHz</h1>
+    <div class="eyebrow"><a href="index.html" target="_top" style="color:inherit">rxapp</a> · Survey · L-band · RX-888</div>
+    <div class="titlerow"><h1>What's on 1.0–1.7 GHz</h1>
+      <nav class="seg modes" aria-label="Survey range"><a href="uhf.html">200–1000 MHz</a><a href="lband.html" class="on" aria-current="page">1.0–1.7 GHz</a></nav></div>
     <p class="sub">A sweep of the top of the RX-888's VHF/UHF tuner (it reaches 1700 MHz) from this antenna: each 7.4 MHz tuner
       window watched for a moment, levels in dB above that window's noise floor, the strongest in each 100 kHz. Below the chart:
       what each band could give, what it would take, and what this antenna can't reach.</p>

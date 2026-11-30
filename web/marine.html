@@ -88,6 +88,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--magenta);outlin
 .vids video{width:100%;max-height:520px;background:#000;border-radius:4px}
 .vids figcaption{color:var(--muted);font-size:14px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+.titlerow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px}
+.seg.modes{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg.modes a{display:inline-block;padding:9px 18px;color:var(--ink);text-decoration:none;font:600 14px/1 "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.seg.modes a:hover{background:var(--bg)}
+.seg.modes a.on{background:var(--ink);color:var(--bg)}
+.seg.modes a:focus-visible{outline:2px solid var(--magenta);outline-offset:-2px}
 </style>
 <style>
 .live{display:inline-flex;align-items:center;gap:6px;color:var(--c-app)}
@@ -178,7 +184,8 @@ button.on{background:var(--magenta)}
 <div class="wrap">
   <header>
     <div class="eyebrow"><a href="/" target="_top" style="color:inherit">rxapp</a> · marine VHF · RX-888</div>
-    <h1>Bay Maritime, Live</h1>
+    <div class="titlerow"><h1>Bay Maritime, Live</h1>
+      <nav class="seg modes" aria-label="Service"><a href="safety.html">Public safety</a><a href="marine.html" class="on" aria-current="page">Maritime</a></nav></div>
     <p class="sub">Ships on San Francisco Bay from their AIS position reports, marine radio (channel 16, the Coast Guard, San Francisco Vessel Traffic Service) recorded and transcribed, and NOAA weather radio, all from one window of the RX-888's VHF tuner (155.7–164.1 MHz). The marine window runs only while the receiver is held here: press “Switch receiver here”.</p>
     <div class="facts">
       <span><b>STATUS</b><em id="fLive" class="live off" style="font-style:normal"><i></i>–</em></span>

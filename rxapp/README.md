@@ -29,10 +29,10 @@ or the SoapySDDC scripts.
 |---|---|
 | **Inputs** | **HF** (direct sampling) or **VHF** (the R828D tuner, 24–1700 MHz), switched from the page. HF **coverage** 0–32 MHz (radiod at 64.8 MS/s) or 0–64 MHz (129.6 MS/s, ~90% of one core); switching restarts radiod and restores the channels. |
 | **Listen** | A 2 × 2 grid of spectrum + waterfall panels, each on its own range: presets (0–2 MHz, 2–30 MHz, amateur and broadcast bands, FM, airband, 2 m, VHF-high, marine, NOAA, UHF 400–470, 70 cm, FRS/GMRS) or a custom range. Defaults: 0–2 MHz, 2–30 MHz, airband, UHF 400–470 MHz; the choice is kept in the browser. The receiver sees one input at a time. On HF every HF panel is live, each with its own radiod spectrum channel (2048 bins, 5 fps). On VHF only the tuner's 8.4 MHz window is live (shaded on VHF panels). The rest of each panel keeps the last picture, greyed, and the panel says how old it is ("seen 4 min ago · receiver on VHF"); it catches up whenever the voice session or you move the receiver there. Each panel is half spectrum, half waterfall. Level grid lines every 10 dB, each labelled at the left (the same on every tab's spectrum tile). The spectrum is a persistence display: every live frame leaves a fading trail (half-life about a second), coloured by how often each pixel was hit lately (brief signals blue / purple, the steady floor and carriers orange / yellow), under the live trace coloured by level (blue weak → red strong); last-seen parts stay grey. VHF panels have **Fit 8.4 MHz**: the panel shows just the tuner's window, full width, following the tuner (or, when the receiver is elsewhere, the last window it saw in that range). **Shift + wheel** (or a trackpad pinch) zooms a panel around the pointer, and **Shift + ← / →** (so Shift + a dial that sends arrows) zooms the panel last pointed at around the tuned frequency; ✕ next to the zoom resets it. An HF panel then gets a spectrum channel for just the zoomed range, so detail sharpens (2048 bins over whatever is shown, down to 5 kHz); HF panels can also zoom out to the whole input. VHF panels zoom within their range, down to 100 kHz (the tuner window's bins are 4 kHz). A zoomed panel follows the tuning: when the channel it was showing reaches its edge, the view scrolls just enough to keep it 8 % inside (an HF panel's feed covers a quarter span either side, so scrolling needs no new feed until the view leaves that margin). On VHF, tuning past the tuner window's edge slides the tuner too, keeping the channel 0.4 MHz inside the window, rather than re-centring it; a jump of more than one window (a click elsewhere, a typed frequency) still centres it. Fit panels follow the tuner as soon as it moves. Click a panel to tune; it switches the input or moves the tuner if needed, and pauses the voice session. ←/→ or the wheel step (Option + ←/→: ×10). (`/ws/panels`, `rxapp/panels.py`.) **Gain**: HF −41.5…+34 dB (below −10 dB the attenuator) or Auto; VHF tuner IF gain 0–15. HF modes AM, SAM, USB, LSB, CW, NFM; VHF modes WFM (stereo), NFM, AM. Audio in the browser over a WebSocket, S-meter and SNR. |
-| **FM stereo** | WFM channels decode stereo (radiod's 19 kHz pilot decoder, 48 kHz L/R) with a *Stereo* switch on the Radio and AM / SW / FM pages, kept per browser (default on); untick for mono, which is quieter on weak stations. radiod switches a stereo channel between stereo and mono by itself as it finds or loses the pilot, with a payload type per format; rxapp learns each payload type's channel count (timestamp step against payload size) and marks every audio frame (header top bit), so mono stretches play right instead of as garbled half-frames. Recordings of a stereo channel are stereo WAVs (mono stretches written to both channels). A live STEREO / MONO light shows what is playing. After an FM scan the AM / SW / FM page probes the stations heard (one stereo channel on each, a tuner window at a time, ~3 s per window) and marks them **ST** or *mono*; results are kept in `rxapp_data/fm_stereo.json` (`GET/POST /api/broadcast/fm/stereo`). `PATCH /api/channels/{ssrc} {stereo: true}`. |
+| **FM stereo** | WFM channels decode stereo (radiod's 19 kHz pilot decoder, 48 kHz L/R) with a *Stereo* switch on the Radio and Broadcast pages, kept per browser (default on); untick for mono, which is quieter on weak stations. radiod switches a stereo channel between stereo and mono by itself as it finds or loses the pilot, with a payload type per format; rxapp learns each payload type's channel count (timestamp step against payload size) and marks every audio frame (header top bit), so mono stretches play right instead of as garbled half-frames. Recordings of a stereo channel are stereo WAVs (mono stretches written to both channels). A live STEREO / MONO light shows what is playing. After an FM scan the Broadcast page probes the stations heard (one stereo channel on each, a tuner window at a time, ~3 s per window) and marks them **ST** or *mono*; results are kept in `rxapp_data/fm_stereo.json` (`GET/POST /api/broadcast/fm/stereo`). `PATCH /api/channels/{ssrc} {stereo: true}`. |
 | **Bandwidth** | A *BW* menu per channel: AM/SAM 3–12 kHz, USB/LSB 1.8–3.6 kHz, CW 100 Hz–1 kHz, NFM 6–20 kHz, WFM 150–220 kHz, plus the mode's preset width (default). The panels shade the real passband. A new mode goes back to its default. `PATCH /api/channels/{ssrc} {filter_hz: [low, high]}` (`[]` = preset). |
 | **Channels** | Any number at once (radiod demodulates them all); the Radio page tunes and records one, the other pages make their own. |
-| **Scan** | HF: AM broadcast, shortwave broadcast bands, ham bands (peak finding for SSB), CB, WWV propagation check. VHF: FM broadcast, airband, 2 m, NOAA weather; bands wider than the tuner window are scanned in steps (FM: 4 steps, ~25 s), which briefly moves the tuner. HF scans use their own spectrum channel, so the display doesn't move. Run from the AM / SW / FM and SSB Voice pages, or `POST /api/scan/{band}`. The pages use the streaming twins (`…/stream`, NDJSON) and show stations as they are found: band by band, FM window by window (~6 s each), the FM stereo check and the SSB channel check capture by capture. |
+| **Scan** | HF: AM broadcast, shortwave broadcast bands, ham bands (peak finding for SSB), CB, WWV propagation check. VHF: FM broadcast, airband, 2 m, NOAA weather; bands wider than the tuner window are scanned in steps (FM: 4 steps, ~25 s), which briefly moves the tuner. HF scans use their own spectrum channel, so the display doesn't move. Run from the Broadcast and SSB pages, or `POST /api/scan/{band}`. The pages use the streaming twins (`…/stream`, NDJSON) and show stations as they are found: band by band, FM window by window (~6 s each), the FM stereo check and the SSB channel check capture by capture. |
 | **Monitor** (server-side) | Scheduled scans (default: AM every 10 min, WWV every 30 min) and *watches*: a channel recorded automatically whenever its SNR rises above a threshold, optionally transcribed on-device. API: `/api/schedules`, `/api/watches`, `/api/recordings`. |
 | **FT8** (server-side) | Every FT8 band at once (160 m–10 m, plus 6 m with 0–64 MHz coverage): one USB channel per dial frequency, cut into 15 s UTC slots and decoded with ft8_lib. Shown on the FT8 / FT4 page (map and per-station timeline). Keeps running across restarts; pauses while VHF is selected. |
 | **Airband** (with `voice_session.py`) | Every airband channel in the tuner's 8.4 MHz window recorded and transcribed at once, alternating between the NorCal approach and Bay Area tower windows; a live map page with all Bay Area airports. See [Airband](#airband). |
@@ -140,18 +140,21 @@ API: `GET/POST /api/sstv` (status / `{on}`), `GET /api/sstv/pictures`, `GET /api
 ## The web app
 
 http://127.0.0.1:8090 is a tab bar with one page per feature: **Radio** (`radio.html`: tuning, waterfall, listen,
-record), **AM / SW / FM** (`broadcast.html`), **SSB Voice** (`ssb.html`), **FT8 / FT4 / WSPR / CW** (one tab with a four-way
+record), **Broadcast** (`broadcast.html`: AM / SW / FM), **SSB** (`ssb.html`), **HF Weak Signal** (FT8, FT4, WSPR and CW: one tab with a four-way
 switch: `ft8.html?proto=ft8`, `ft8.html?proto=ft4`, `wspr.html`, `cw.html`; old `#ft8`, `#ft4`, `#wspr` and `#cw`
 links land on the right one), **Airband**
-(`airband.html`), **Public safety** (`safety.html`), **Maritime** (`marine.html`), **APRS**
-(`aprs.html`) and **SSTV** (`sstv.html`: the monitor's frequencies with a
+(`airband.html`), **Public safety** (a two-way switch: `safety.html` for CHP low band and VHF-high, `marine.html` for maritime: AIS
+ships, marine radio, NOAA weather; old `#marine` links land on it), **APRS**
+(`aprs.html`), **Survey** (what's on the air across the VHF/UHF tuner: one tab with a two-way switch,
+`uhf.html` for 200–1000 MHz and `lband.html` for 1.0–1.7 GHz; old `#uhf` and `#lband` links land on the right
+one), **TV** (`tv.html`) and **SSTV** (`sstv.html`: the monitor's frequencies with a
 live detector meter and Listen, a *Receiving now* window where a picture builds up line by line while it's
 being received (the capture is decoded every 5 s), and the picture gallery with a full-size viewer). A page is loaded the first time its tab is opened and then
 kept, so audio playing in one tab keeps playing in another; the address names the tab (`/#airband`). The bar
 shows radiod's health.
 
 **Sharing the receiver.** A page that needs the receiver only takes it over when the receiver can't hear what
-you picked: AM / SW / FM and SSB Voice play on whatever the receiver already hears (an FM station inside the
+you picked: Broadcast and SSB play on whatever the receiver already hears (an FM station inside the
 current tuner window, AM / shortwave / SSB while it is on HF) and leave the hold of whichever page has it
 (Airband, FT8 …) alone; only if the voice session is rotating do they hold it in place. The Radio tab tunes freely
 inside the current input and window, and pauses the voice session when it switches input or tunes past the window.
@@ -159,7 +162,7 @@ inside the current input and window, and pauses the voice session when it switch
 (`web/audiofocus.js`, a BroadcastChannel shared by the tab frames and other browser tabs).
 
 **Switch receiver here.** Each page has a button that holds the voice session on that page's windows until
-released: Airband → approach and towers; Public safety → low band and VHF-high; FT8 / FT4 / WSPR, SSB Voice and SSTV → the HF window (FT8 and
+released: Airband → approach and towers; Public safety → low band and VHF-high; FT8 / FT4 / WSPR, SSB and SSTV → the HF window (FT8 and
 SSTV then run all the time); Radio → *pause* the session altogether, for manual tuning. It switches at once
 rather than waiting for a quiet moment. (`GET/POST /api/voice/focus {focus: air|safety|hf|pause|null}`, kept in
 `rxapp_data/voice_control.json`, which the session reads every second.)
@@ -272,7 +275,7 @@ send Cmd+C/V/Z/Y and media keys. Keys reach rxapp only while its browser window 
 
 ## SSB voice
 
-`ssb.html` (tab *SSB Voice*), styled like the broadcast page. Four sections:
+`ssb.html` (tab *SSB*), styled like the broadcast page. Four sections:
 - **Amateur:** QRP and SSB calling frequencies, the US 60 m channels, the Maritime Mobile Service and Hurricane Watch
   nets. A scan also searches the 160–10 m phone segments for conversations ("activity"), placing the dial about 600 Hz
   from the speech-energy peak.
@@ -287,7 +290,7 @@ local noise floor, one spectrum capture per ~430 kHz of channels, all captured a
 
 ## Broadcast (AM / SW / FM)
 
-`broadcast.html` (tab *AM / SW / FM*): Bay Area AM and FM stations (`rxapp/broadcast.py`, from Wikipedia's list
+`broadcast.html` (tab *Broadcast*): Bay Area AM and FM stations (`rxapp/broadcast.py`, from Wikipedia's list
 of Bay Area stations) and shortwave broadcasters scheduled this hour in the 120 m-13 m bands, from the EiBi
 schedule (eibispace.de; downloaded for the current season, A = summer, B = winter, into `rxapp_data/eibi/`).
 *Scan* runs the band scanner (the shortwave bands all at once, `POST /api/scans/stream`) and adds a signal column (stations heard but not listed show as unlisted /

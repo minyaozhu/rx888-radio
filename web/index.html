@@ -74,16 +74,15 @@ iframe.on{display:block}
 // tab playing audio keeps playing while you look at another one.
 const TABS = [
   {id: 'radio', label: 'Radio', src: 'radio.html'},
-  {id: 'broadcast', label: 'AM / SW / FM', src: 'broadcast.html'},
-  {id: 'ssb', label: 'SSB Voice', src: 'ssb.html'},
-  {id: 'digital', label: 'FT8 / FT4 / WSPR / CW', src: 'ft8.html'},
+  {id: 'broadcast', label: 'Broadcast', src: 'broadcast.html'},
+  {id: 'ssb', label: 'SSB', src: 'ssb.html'},
+  {id: 'digital', label: 'HF Weak Signal', src: 'ft8.html'},
   {id: 'airband', label: 'Airband', src: 'airband.html'},
   {id: 'safety', label: 'Public safety', src: 'safety.html'},
-  {id: 'marine', label: 'Maritime', src: 'marine.html'},
   {id: 'p25', label: 'P25 700', src: 'p25.html'},
   {id: 'sstv', label: 'SSTV', src: 'sstv.html'},
-  {id: 'uhf', label: 'UHF survey', src: 'uhf.html'},
-  {id: 'lband', label: '1.0~1.7 GHz', src: 'lband.html'},
+  {id: 'survey', label: 'Survey', src: 'uhf.html'},
+  {id: 'tv', label: 'TV', src: 'tv.html'},
 ];
 const nav = document.getElementById('tabs'), frames = document.getElementById('frames');
 const made = {};
@@ -93,7 +92,9 @@ for (const t of TABS) {
   nav.appendChild(a);
 }
 // tabs that were merged: old links still land, on the right page of the merged tab
-const ALIASES = {ft8: ['digital', 'ft8.html?proto=ft8'], ft4: ['digital', 'ft8.html?proto=ft4'], wspr: ['digital', 'wspr.html'], cw: ['digital', 'cw.html']};
+const ALIASES = {ft8: ['digital', 'ft8.html?proto=ft8'], ft4: ['digital', 'ft8.html?proto=ft4'], wspr: ['digital', 'wspr.html'], cw: ['digital', 'cw.html'],
+  uhf: ['survey', 'uhf.html'], lband: ['survey', 'lband.html'],
+  marine: ['safety', 'marine.html']};
 function ensureFrame(id) {
   id = ALIASES[id] ? ALIASES[id][0] : id;
   const t = TABS.find((x) => x.id === id) || TABS[0];
