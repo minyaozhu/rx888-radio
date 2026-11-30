@@ -161,9 +161,12 @@
       const dec = step < 1e3 ? 4 : step < 1e4 ? 3 : step < 1e5 ? 2 : step < 1e6 ? 1 : 0;
       ticks.push([x, r.hi >= 1e6 ? (f / 1e6).toFixed(dec) + ' MHz' : (f / 1e3).toFixed(0) + ' kHz']);
     }
+    // level legend as on the TV tile: the dB value just above each 10 dB line, at the left
+    sctx.font = `${10 * d}px ui-monospace, Menlo, monospace`; sctx.fillStyle = t.gridText;
     for (let v = Math.ceil(floor / 10) * 10; v < ceil; v += 10) {
-      const y = H - (v - floor) / (ceil - floor) * H;
+      const y = Math.round(H - (v - floor) / (ceil - floor) * H) + 0.5;
       sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(W, y); sctx.stroke();
+      sctx.fillText(`${v}`, 3 * d, y - 3 * d);
     }
     // a band scan: the range it is capturing now
     const sc = M.info && M.info.scan;

@@ -278,9 +278,12 @@ function drawPanel(p) {
     // one unit per panel: MHz once the range reaches 1 MHz, with as many decimals as the step needs
     ticks.push([x, hi >= 1e6 ? (f / 1e6).toFixed(step < 1e3 ? 4 : step < 1e4 ? 3 : step < 1e5 ? 2 : step < 1e6 ? 1 : 0) + ' MHz' : (f / 1e3).toFixed(0) + ' kHz']);
   }
+  // level legend as on the TV tile: the dB value just above each 10 dB line, at the left
+  ctx.font = `${10 * d}px ui-monospace, Menlo, monospace`; ctx.fillStyle = t.gridText;
   for (let v = Math.ceil(floor / 10) * 10; v < ceil; v += 10) {
-    const y = H - (v - floor) / (ceil - floor) * H;
+    const y = Math.round(H - (v - floor) / (ceil - floor) * H) + 0.5;
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.fillText(`${v}`, 3 * d, y - 3 * d);
   }
   // the afterglow, then the trace: coloured by level where live, grey where it is the last picture
   if (p.pc) ctx.drawImage(p.pc, 0, 0);
