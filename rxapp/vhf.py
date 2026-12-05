@@ -49,6 +49,7 @@ class Vhf:
         # AGC gave ~20 dB more out of the tuner than code 0, the init value)
         self.lna_cap = 0
         self.mixer_cap = 0
+        self.relocks = 0                 # times the lock check found the PLL unlocked and set it again
 
     # -- frequency mapping ---------------------------------------------------
     def to_if(self, rf_hz: float) -> float:
@@ -122,6 +123,28 @@ class Vhf:
             self.center_hz = float(center_hz)
         log.info("VHF tuner -> %.3f MHz (PLL %s)", center_hz / 1e6, "locked" if self.locked else "NOT locked")
 
+    def _check_lock(self):
+        """The R828D's VCO can drift out of lock while it sits on one frequency (it does when hot): read the lock
+        bit, and if it's gone, set the PLL again. Returns the lock state, or None when the tuner is off."""
+        with self._lock:
+            if self._rx is None or not self.active or self.center_hz is None:
+                return None
+            if self._rx.pll_locked():
+                self.locked = True
+                return True
+            self.locked = self._rx.r828d_set_freq(int(self.center_hz))
+            self.relocks += 1
+        log.warning("VHF tuner PLL lost lock at %.3f MHz; set again: %s (relock #%d)", self.center_hz / 1e6,
+                    "locked" if self.locked else "NOT locked", self.relocks)
+        return self.locked
+
+    async def check_lock(self):
+        try:
+            return await asyncio.to_thread(self._check_lock)
+        except (usb.core.USBError, SystemExit, OSError) as e:
+            log.warning("VHF lock check: %s", e)
+            return None
+
     def _disable(self):
         with self._lock:
             if self._rx is not None:
@@ -190,6 +213,6 @@ class Vhf:
 
     def info(self):
         return {"active": self.active, "center_hz": self.center_hz, "if_hz": self.if_hz,
-                "locked": self.locked, "window_hz": WINDOW_HZ, "vga": RUNTIME.vga,
+                "locked": self.locked, "relocks": self.relocks, "window_hz": WINDOW_HZ, "vga": RUNTIME.vga,
                 "lna": f"auto/{self.lna_cap}" if self.lna is None else self.lna,
                 "mixer": f"auto/{self.mixer_cap}" if self.mixer is None else self.mixer}

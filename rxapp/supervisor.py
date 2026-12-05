@@ -99,6 +99,8 @@ class Supervisor:
         while True:
             await asyncio.sleep(CHECK_SEC)
             try:
+                if self.radio.band == "vhf" and not self._restarting:
+                    await self.radio.vhf.check_lock()
                 st = await self._probe()
                 if st is not None:
                     self.fails = 0

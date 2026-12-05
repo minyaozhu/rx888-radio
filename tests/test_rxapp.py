@@ -2587,3 +2587,22 @@ def test_tv_spectrum_comes_out_the_right_way_round(tmp_path):
     assert sp["channel_hz"][0] < sp["pilot_hz"] < sp["center_hz"] and tv.iq["packets"] == 10
     tv.spec = (tv.spec[0] - 5, tv.spec[1])
     assert tv.channel_spectrum() is None                                       # stale
+
+
+def test_vhf_lock_check_sets_the_pll_again_when_it_drifts_out_of_lock():
+    from rxapp import vhf as V
+    calls = []
+
+    class RX:
+        locked_now = False
+        def pll_locked(self): return self.locked_now
+        def r828d_set_freq(self, f): calls.append(f); return True
+
+    t = V.VhfTuner() if hasattr(V, "VhfTuner") else next(c for c in vars(V).values()
+                                                         if isinstance(c, type) and hasattr(c, "_check_lock"))()
+    assert t._check_lock() is None                       # tuner off: nothing to check
+    t._rx, t.active, t.center_hz = RX(), True, 773.45e6
+    assert t._check_lock() is True and calls == [773450000] and t.relocks == 1
+    t._rx.locked_now = True
+    assert t._check_lock() is True and calls == [773450000] and t.relocks == 1
+
