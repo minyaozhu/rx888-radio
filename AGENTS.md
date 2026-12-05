@@ -44,7 +44,7 @@ curl -s 127.0.0.1:8090/api/health             # check: "ok": true
 The voice session (start it after rxapp; full window list as used here):
 
 ```bash
-.venv/bin/python voice_session.py --dwell 300 \
+.venv/bin/python voice_session.py --dwell 300 --service-dwell air=60 \
   --windows lowband:hf:42.6:safety,vhfhigh:vhf:155.0:safety,approach:vhf:135.7,towers:vhf:120.6,aprs:vhf:146.0:aprs,marine:vhf:159.9:marine:hold \
   --preload 135.65,133.175,135.1,134.55,133.7,133.95,134.5,135.275,133.775,120.5,121.8,118.3,121.7 \
   >> rxapp_data/voice_live.out 2>&1 &

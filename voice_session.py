@@ -43,7 +43,7 @@ import wave
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 from ka9q import RadiodControl
@@ -753,9 +753,11 @@ class AdsbHopper:
 
 # ---- the session -------------------------------------------------------------------------
 class Session:
-    def __init__(self, windows: List[Window], minutes, stamp, dwell_sec=300.0, preload=(), adsb_plan=()):
+    def __init__(self, windows: List[Window], minutes, stamp, dwell_sec=300.0, preload=(), adsb_plan=(),
+                 service_dwell=None):
         self.windows = windows
         self.minutes, self.dwell = minutes, dwell_sec
+        self.service_dwell = dict(service_dwell or {})   # e.g. {"air": 60}: that service's windows switch sooner
         self.preload = list(preload)
         self.outs = {}
         for prof in {w.profile for w in windows}:
@@ -937,6 +939,10 @@ class Session:
             nxt = next((i for i in range(len(self.windows)) if self.allowed(self.windows[(self.w + i) % len(self.windows)])), 0)
             self.set_window((self.w + nxt) % len(self.windows))   # now, not at the next quiet moment
 
+    def dwell_of(self, w: Window) -> float:
+        """Seconds on window w before moving on: its service's own dwell (--service-dwell), else --dwell."""
+        return getattr(self, "service_dwell", {}).get(w.profile.service, self.dwell)
+
     @property
     def idle(self) -> bool:
         return self.focus == "pause" or (self.focus == "hf" and not any(w.band == "hf" for w in self.windows))
@@ -944,14 +950,15 @@ class Session:
     def maybe_switch(self, now):
         """After the dwell time, move to the next (allowed) window in a quiet moment (or after another
         minute regardless), so a conversation isn't cut in half."""
-        if self.idle or now - self.window_since < self.dwell:
+        dwell = self.dwell_of(self.win)
+        if self.idle or now - self.window_since < dwell:
             return
         order = [(self.w + i) % len(self.windows) for i in range(1, len(self.windows) + 1)]
         nxt = next((i for i in order if self.allowed(self.windows[i])), self.w)
         if nxt == self.w:
             return
         quiet = not self.keyed_since and all(now - t >= 3.0 for t in self.last_keyed.values() if t)
-        if quiet or now - self.window_since >= self.dwell + 60:
+        if quiet or now - self.window_since >= dwell + 60:
             self.set_window(nxt)
 
     ACTIVITY_SEC = 120.0
@@ -1099,7 +1106,7 @@ class Session:
 
     def write_status(self, now):
         """status.json per service: what the live pages show (channels, who is on the air, windows)."""
-        nxt = self.window_since + self.dwell if sum(self.allowed(w) for w in self.windows) > 1 else None
+        nxt = self.window_since + self.dwell_of(self.win) if sum(self.allowed(w) for w in self.windows) > 1 else None
         half = BINS * BIN_HZ / 2 * 0.98
         for service, d in self.outs.items():
             here = self.win.profile.service == service
@@ -1326,11 +1333,24 @@ def plan_points(text: str):
     return sorted(pts)
 
 
+def parse_service_dwell(spec: str) -> Dict[str, float]:
+    """"air=60,safety=300" -> {"air": 60.0, "safety": 300.0}."""
+    out = {}
+    for part in filter(None, (p.strip() for p in spec.split(","))):
+        k, _, v = part.partition("=")
+        if not k or not v or float(v) <= 0:
+            raise SystemExit(f"--service-dwell: expected SERVICE=SECONDS, got {part!r}")
+        out[k.strip()] = float(v)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--center", type=float, default=135.7e6, help="one VHF airband window at this centre (Hz)")
     ap.add_argument("--windows", default="", help="windows to rotate through, name:band:centre_MHz[:service],...")
     ap.add_argument("--dwell", type=float, default=300, help="seconds on each window before switching")
+    ap.add_argument("--service-dwell", default="",
+                    help="per-service dwell overriding --dwell, SERVICE=SECONDS,... (e.g. air=60)")
     ap.add_argument("--minutes", type=float, default=0, help="0 (default): until stopped (Ctrl-C / SIGTERM)")
     ap.add_argument("--preload", default="", help="comma-separated MHz to open channels on as soon as they're in view")
     ap.add_argument("--retranscribe", type=Path, help="transcribe this session directory's WAVs again")
@@ -1348,7 +1368,7 @@ def main():
     windows = parse_windows(args.windows) or [Window("window", "vhf", args.center, AIR)]
     stamp = time.strftime("%Y%m%d-%H%M%S")
     s = Session(windows, args.minutes, stamp, args.dwell, [float(x) * 1e6 for x in args.preload.split(",") if x.strip()],
-                adsb_plan=plan_points(args.adsb_plan))
+                adsb_plan=plan_points(args.adsb_plan), service_dwell=parse_service_dwell(args.service_dwell))
     first = next(iter(s.outs.values()))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
                         handlers=[logging.StreamHandler(), logging.FileHandler(first / "session.log")])

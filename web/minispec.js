@@ -187,7 +187,9 @@
       sctx.strokeStyle = g.on ? t.play : t.scan; sctx.lineWidth = d; sctx.strokeRect(x0, 0, w, H);
       if (g.label) {
         sctx.font = `600 ${10 * d}px -apple-system, sans-serif`; sctx.fillStyle = g.on ? t.play : t.scan;
-        sctx.fillText(g.label, Math.min(x0 + w + 2 * d, W - 28 * d), (i % 2 ? 24 : 12) * d);
+        // right of the strip if it fits there, else just inside its left edge (a strip at the right end)
+        const tw = sctx.measureText(g.label).width, xr = x0 + w + 2 * d;
+        sctx.fillText(g.label, xr + tw <= W ? xr : Math.max(0, Math.min(x0 + 3 * d, W - tw - 2 * d)), (i % 2 ? 24 : 12) * d);
       }
     });
     // the channel being listened to (follow activity: whichever is playing), then the other marks

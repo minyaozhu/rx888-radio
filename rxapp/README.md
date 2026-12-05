@@ -178,11 +178,13 @@ once, an 8.4 MHz slice through the VHF tuner or the same slice of the HF input (
 input switch means HF and VHF are never heard at the same time, so each window gets its share:
 
 ```bash
-.venv/bin/python voice_session.py --dwell 300 \
+.venv/bin/python voice_session.py --dwell 300 --service-dwell air=60 \
     --windows lowband:hf:42.6:safety,vhfhigh:vhf:155.0:safety,approach:vhf:135.7,towers:vhf:120.6 \
     --preload 42.5,42.28,44.94,41.1,152.8775,154.0025,158.4375,135.65,133.95,134.5,120.5,118.3,124.0,118.6
 ```
 
+`--dwell` is the seconds on each window before moving on; `--service-dwell SERVICE=SECONDS,...` overrides it
+for one kind of window (here the airband windows switch every minute, public safety every 5 minutes).
 Window syntax `name:band:centre_MHz[:service]`; service `air` (AM, 25 kHz grid) or `safety` (FM, 2.5 kHz grid).
 While the low-band window is on, the FT8 and SSTV monitors (HF) run too. Output goes to
 `rxapp_data/airband/<stamp>/` and `rxapp_data/safety/<stamp>/`.
@@ -444,7 +446,7 @@ The airband windows of a voice session watch radiod's spectrum of the whole tune
 stream; the page's view is untouched):
 
 ```bash
-.venv/bin/python voice_session.py --windows approach:vhf:135.7,towers:vhf:120.6 --dwell 300 \
+.venv/bin/python voice_session.py --windows approach:vhf:135.7,towers:vhf:120.6 --dwell 60 \
     --preload 135.65,133.95,134.5,135.1,120.5,118.3,124.0,118.6,119.0,119.55,120.2,119.8,118.1,119.7
 ```
 
@@ -475,7 +477,10 @@ stream; the page's view is untouched):
 
 - A Bay Area map (Leaflet + OpenStreetMap) with 12 airports and their tower/ground/ATIS frequencies
   (`web/bayair.js`, from AirNav / the FAA Chart Supplement). An airport lights up with the latest words while one
-  of its frequencies is on the air; NorCal sectors show as chips under the map. ★ saves the current view as
+  of its frequencies is on the air; NorCal sectors show as chips under the map.
+- **Spectrum tile**: the whole airband, 118–137 MHz. The window the receiver is on is live and shaded green;
+  the other window keeps its last picture (shaded, with how old it is), and 124.8–131.6 MHz, which no window
+  covers, stays empty. **Zoom in** shows the current window, or the channel being listened to, close up. ★ saves the current view as
   the default for that browser, ⌂ returns to it.
 - Flights are picked out of the transcripts (airline + number, joining split numbers like "United 15, 75";
   or the number ending a read-back) and phases from key words. A flight talking to a tower sits at that

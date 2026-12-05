@@ -686,6 +686,19 @@ for (const k of ['check', 'alt', 'vec', 'trf', 'app', 'hand', 'other']) {
 }
 loadSession().then(() => setInterval(poll, 1500)).catch((e) => { $('dRaw').textContent = 'No airband session yet: ' + e.message; });
 
-// the spectrum tile (minispec.js): this page's window, the channels on the air, the one listened to shaded
-window.miniSpecRange = () => miniSpec.voice(S.status, 'air', audio.on && freqOf(audio.ssrc)
-  ? [{f: +freqOf(audio.ssrc), play: true, width: 25000, label: $('chan').value === 'follow' ? 'following' : 'listening'}] : []);
+// the spectrum tile (minispec.js): the whole airband, 118-137 MHz. The window the receiver is on is live and
+// shaded; the other window keeps its last picture, and the gap between them (124.8-131.6 MHz, never visited) stays
+// empty. Channels on the air are marked, the one listened to shaded; Zoom in shows it (or the current window) close up.
+const AIRBAND = [118e6, 137e6];
+window.miniSpecRange = () => {
+  const r = miniSpec.voice(S.status, 'air', audio.on && freqOf(audio.ssrc)
+    ? [{f: +freqOf(audio.ssrc), play: true, width: 25000, label: $('chan').value === 'follow' ? 'following' : 'listening'}] : []);
+  if (!r) return null;
+  const st = S.status || {}, wins = (st.windows || []).filter((w) => w.service === 'air' && w.hi > w.lo);
+  const on = wins.find((w) => w.name === st.window);
+  const fmt = (f) => (f / 1e6).toFixed(1);
+  return {lo: AIRBAND[0], hi: AIRBAND[1], marks: r.marks,
+          label: `Airband ${fmt(AIRBAND[0])}–${fmt(AIRBAND[1])} MHz · ` + (on ? `on ${on.name}` : 'receiver elsewhere'),
+          segs: wins.map((w) => ({lo: w.lo, hi: w.hi, label: w.name, on: w === on})),
+          zoom: r.zoom || (on ? {lo: on.lo, hi: on.hi, label: `${on.name} window · ${fmt(on.lo)}–${fmt(on.hi)} MHz`, marks: r.marks} : null)};
+};

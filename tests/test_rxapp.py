@@ -2606,3 +2606,23 @@ def test_vhf_lock_check_sets_the_pll_again_when_it_drifts_out_of_lock():
     t._rx.locked_now = True
     assert t._check_lock() is True and calls == [773450000] and t.relocks == 1
 
+
+def test_service_dwell_switches_airband_windows_sooner(monkeypatch):
+    assert vs.parse_service_dwell("air=60, safety=300") == {"air": 60.0, "safety": 300.0}
+    assert vs.parse_service_dwell("") == {}
+    with pytest.raises(SystemExit):
+        vs.parse_service_dwell("air")
+    s = vs.Session.__new__(vs.Session)
+    s.windows = vs.parse_windows("vhfhigh:vhf:155:safety,approach:vhf:135.7,towers:vhf:120.6")
+    s.w, s.dwell, s.service_dwell, s.window_since, s.keyed_since, s.last_keyed = 1, 300, {"air": 60}, 0.0, {}, {}
+    s.focus = "air"
+    moves = []
+    monkeypatch.setattr(s, "set_window", lambda w: (moves.append(s.windows[w].name), setattr(s, "w", w)))
+    s.maybe_switch(59.0)
+    assert moves == []                                # an airband window: 60 s, not --dwell's 300
+    s.maybe_switch(61.0)
+    assert moves == ["towers"]
+    s.w, s.focus, s.window_since = 0, None, 0.0
+    s.maybe_switch(100.0)
+    assert moves == ["towers"]                        # public safety keeps --dwell
+    assert s.dwell_of(s.windows[0]) == 300 and s.dwell_of(s.windows[2]) == 60
