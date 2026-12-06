@@ -140,6 +140,7 @@ NOAA_HZ = [162.400e6, 162.425e6, 162.450e6, 162.475e6, 162.500e6, 162.525e6, 162
 # ADS-B: short hops of the VHF tuner to 1090 MHz in the middle of any VHF window (see AdsbHopper)
 ADSB_HZ = 1090e6
 ADSB_TUNE_OFFSET = 1.0e6      # tune 1 MHz above, so 1090 MHz sits away from the tuner's DC spike
+ADSB_PLAN = "off"             # no hops unless --adsb-plan asks: each one takes the tuner off the window
 ADSB_REF = (37.6, -122.2)     # reference for decoding positions from one message (anywhere within ~180 NM)
 AIS_CENTRE = 162.000e6        # AIS channel A 161.975, B 162.025: both in a 96 kHz IQ channel here
 AIS_RATE = 96000
@@ -1369,9 +1370,10 @@ def main():
     ap.add_argument("--preload", default="", help="comma-separated MHz to open channels on as soon as they're in view")
     ap.add_argument("--retranscribe", type=Path, help="transcribe this session directory's WAVs again")
     ap.add_argument("--clean-noise", type=Path, help="clear the text of this session directory's non-speech transmissions")
-    ap.add_argument("--adsb-plan", default="0:5:10,15:3:20,30:2:30",
+    ap.add_argument("--adsb-plan", default=ADSB_PLAN,
                     help="ADS-B hops to 1090 MHz during VHF windows, by how busy voice is: BUSY%%:HOP_S:EVERY_S,... "
-                         "(interpolated; default: silent 5 s every 10 s, 15%% 3 s every 20 s, 30%%+ 2 s every 30 s; off: none)")
+                         "(interpolated; e.g. 0:5:10,15:3:20,30:2:30 = silent 5 s every 10 s, 15%% 3 s every 20 s, "
+                         "30%%+ 2 s every 30 s; default off: each hop takes the tuner away from the window)")
     args = ap.parse_args()
     if args.clean_noise:
         print(f"cleared {clean_noise(args.clean_noise)} transmissions")

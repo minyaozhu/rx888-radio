@@ -1185,6 +1185,10 @@ def test_adsb_hops_grow_when_voice_is_quiet(tmp_path):
         vs.plan_points("0:12:10")                      # a hop longer than its interval
 
 
+def test_adsb_hops_are_off_by_default():
+    assert vs.plan_points(vs.ADSB_PLAN) is None        # the tuner stays on the window unless --adsb-plan asks
+
+
 def test_adsb_waits_for_a_gap_in_voice(tmp_path, monkeypatch):
     s = vs.Session.__new__(vs.Session)
     s.adsb = vs.AdsbHopper(tmp_path)

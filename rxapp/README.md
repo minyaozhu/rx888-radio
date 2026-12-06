@@ -509,11 +509,12 @@ API: `GET /api/adsb?since=` (aircraft and track points newer than `since`), `GET
 The airband map shows aircraft from the adsb.fi open-data feed (`rxapp/adsb.py`), and marks the ones this
 receiver heard itself with a dashed ring ("heard by this receiver" in the legend and tooltips).
 
-Those come from hops: during any VHF window, `voice_session.py` moves the tuner to 1091 MHz, records a
+Those come from hops, which are **off by default** (each one takes the tuner off the window, so voice is lost and
+other pages' views jump; turn them on with `--adsb-plan`). When on, during any VHF window `voice_session.py` moves the tuner to 1091 MHz, records a
 2 MS/s IQ channel and moves back (the tuner is away the hop's length plus ~0.1 s, and voice in that time is
 lost). The hops adapt to how busy voice has been in the window over the last two minutes: silent, 5 s every
 10 s; on the air 15% of the time, 3 s every 20 s; 30% or more, 2 s every 30 s; interpolated in between
-(`--adsb-plan 0:5:10,15:3:20,30:2:30`, as busy%:hop s:interval s; `--adsb-plan off` turns them off). A
+(`--adsb-plan 0:5:10,15:3:20,30:2:30`, as busy%:hop s:interval s; `--adsb-plan off`, the default, turns them off). A
 window just started counts as busy until it has 30 s of history. A hop waits for 3 s of silence after the last
 transmission, since a reply usually follows within that, unless it is half an interval overdue.
 
