@@ -2626,3 +2626,48 @@ def test_service_dwell_switches_airband_windows_sooner(monkeypatch):
     s.maybe_switch(100.0)
     assert moves == ["towers"]                        # public safety keeps --dwell
     assert s.dwell_of(s.windows[0]) == 300 and s.dwell_of(s.windows[2]) == 60
+
+
+def test_spectrum_restart_follows_a_tuner_that_moved_meanwhile(monkeypatch):
+    # an FM scan moved the tuner while the airband retune was stopping the old stream: the new stream must
+    # still sit inside the tuner's window (it used to get a negative IF and radiod refused it)
+    import asyncio as aio
+    from rxapp import spectrum as SP
+    v = Vhf()
+    v.center_hz, v.if_hz = 135.7e6, 4.57e6
+    radio = SimpleNamespace(band="vhf", vhf=v, on_tuner_move=[], ctl=None, held_by=None)
+    s = Spectrum(radio)
+    s.bin_hz = SP.LIVE_VHF_SPAN / s.bins
+    s.center_hz = 135.7e6
+    made = []
+
+    class Stream:
+        def __init__(self, frequency_hz, **kw): made.append(frequency_hz)
+        def start(self): pass
+        def stop(self): pass
+
+    async def stop_moving_tuner():
+        v.center_hz = 106.9e6                          # the scan's step lands here
+    monkeypatch.setattr(SP, "LeasedSpectrumStream", Stream)
+    monkeypatch.setattr(s, "_stop_stream", stop_moving_tuner)
+    aio.run(s._restart())
+    assert made == [pytest.approx(4.57e6)] and s.center_hz == 106.9e6
+
+
+def test_a_failed_window_switch_is_retried_not_fatal(monkeypatch):
+    import urllib.error
+    s = vs.Session.__new__(vs.Session)
+    s.windows = vs.parse_windows("approach:vhf:135.7,towers:vhf:120.6")
+    s.w = 1
+    tries = []
+
+    def flaky(w):
+        tries.append(w)
+        if len(tries) == 1:
+            raise urllib.error.HTTPError("http://x/band", 500, "Internal Server Error", None, None)
+        s.w = w
+    monkeypatch.setattr(s, "_set_window", flaky)
+    s.set_window(0)
+    assert s.w == 1 and s.pending_window[0] == 0     # still on towers, approach pending
+    s.set_window(s.pending_window[0])
+    assert s.w == 0 and s.pending_window is None and tries == [0, 0]

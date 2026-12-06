@@ -150,6 +150,8 @@ class Spectrum:
 
     async def _restart(self):
         await self._stop_stream()
+        if self.vhf and not self.sweeping:
+            self._clamp()     # the tuner may have moved while the old stream stopped (a scan, the voice session)
         self._radiod_center = self._radiod_center_for(self.center_hz)
         self._stream = LeasedSpectrumStream(
             control=self.radio.ctl, frequency_hz=self._radiod_center, bin_count=self.bins,

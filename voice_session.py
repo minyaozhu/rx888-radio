@@ -38,6 +38,7 @@ import socket
 import struct
 import threading
 import time
+import urllib.error
 import urllib.request
 import wave
 from collections import defaultdict, deque
@@ -835,9 +836,19 @@ class Session:
         self.tx = Transcriber()
         self.tx.start()
         first = next((i for i, w in enumerate(self.windows) if self.allowed(w)), 0)
-        self.set_window(first)
+        self._set_window(first)                           # at start-up a failure should stop us
 
     def set_window(self, w):
+        """Move to window w. If rxapp refuses or fails (another page is moving the tuner, rxapp restarting),
+        stay on the old window and try again in 5 s, rather than stop the whole session."""
+        try:
+            self._set_window(w)
+            self.pending_window = None
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:   # HTTPError is a URLError
+            log.warning("switching to window %s failed (%s); trying again in 5 s", self.windows[w].name, e)
+            self.pending_window = (w, time.time() + 5)
+
+    def _set_window(self, w):
         """Move to window w: switch rxapp's input (and tuner), re-aim the spectrum. Transmissions in
         progress end here; rxapp parks the channels the new window can't hear and restores the others."""
         now = time.time()
@@ -1169,11 +1180,14 @@ class Session:
                     last_frame = time.time()
                 continue
             last_frame = t
+            pw = getattr(self, "pending_window", None)
+            if pw and t >= pw[1]:
+                self.set_window(pw[0])
             self.read_focus(t)
             self.heal(t)
             self.maybe_switch(t)
             self.maybe_adsb(time.time())
-            if self.idle or t < self.settle_until or not len(self.grid):
+            if self.idle or t < self.settle_until or not len(self.grid) or getattr(self, "pending_window", None):
                 continue
             self.step(t, db)
 

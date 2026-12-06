@@ -185,6 +185,8 @@ input switch means HF and VHF are never heard at the same time, so each window g
 
 `--dwell` is the seconds on each window before moving on; `--service-dwell SERVICE=SECONDS,...` overrides it
 for one kind of window (here the airband windows switch every minute, public safety every 5 minutes).
+If rxapp refuses or fails a switch (another page moving the tuner, rxapp restarting), the session stays on
+the window it was on and tries again 5 s later.
 Window syntax `name:band:centre_MHz[:service]`; service `air` (AM, 25 kHz grid) or `safety` (FM, 2.5 kHz grid).
 While the low-band window is on, the FT8 and SSTV monitors (HF) run too. Output goes to
 `rxapp_data/airband/<stamp>/` and `rxapp_data/safety/<stamp>/`.
