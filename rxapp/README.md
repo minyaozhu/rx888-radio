@@ -396,8 +396,9 @@ published. `/api/p25`, `/api/p25/trunk`, `/api/p25/calls`, `/api/p25/clip/{sessi
 `p25.html` (talkgroups in the last hour, recorded calls with "play new calls", grants).
 
 **Situation summary** (`rxapp/summary.py`, `rxapp/geo.py`): a button on the P25 tab (last 30 min / 1 h / 3 h /
-whole session) has a local model in LM Studio (Qwen 3.8 27B, on 127.0.0.1:1234, loaded on demand and unloaded
-after 15 min idle) read the transcripts and write an overview, the incidents (merged across talkgroups, with
+whole session) has a local model in LM Studio (Qwen4 35B A3B, on 127.0.0.1:1234, loaded on demand and unloaded
+after 15 min idle; if LM Studio already has it loaded with a 32k context that copy is used, and a copy with less
+context is unloaded first, since two copies don't fit in 48 GB) read the transcripts and write an overview, the incidents (merged across talkgroups, with
 times and status), other activity and what each talkgroup carries. Long spans are summarized in parts, then
 together. The transcripts never leave this computer. The model then lists each incident's place, and those
 places (address, cross streets or business, and city; nothing else) are looked up with OpenStreetMap: Nominatim

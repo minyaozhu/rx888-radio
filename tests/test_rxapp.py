@@ -1958,6 +1958,16 @@ def test_summary_reads_clear_transcribed_calls_in_order_and_splits_long_spans(mo
     assert len(asked) == 3 and "part 1 of 2" in asked[0] and "notes 1" in asked[2] and out == "notes 3"
 
 
+def test_summary_uses_one_copy_of_the_model():
+    from rxapp import summary
+    m = lambda ident, ctx, key=summary.MODEL: {"modelKey": key, "identifier": ident, "contextLength": ctx}
+    assert summary.pick_instance([]) == (None, [])
+    assert summary.pick_instance([m(summary.IDENT, 32768)]) == (summary.IDENT, [])
+    assert summary.pick_instance([m("chat", 65536)]) == ("chat", [])                 # loaded in LM Studio, big enough
+    assert summary.pick_instance([m("chat", 8192)]) == (None, ["chat"])              # too small: unloaded, ours loaded
+    assert summary.pick_instance([m("other", 8192, key="google/gemma-4-26b-a4b")]) == (None, [])
+
+
 def test_summary_api_runs_in_the_background_and_keeps_the_result(tmp_path, monkeypatch):
     import json
     from fastapi.testclient import TestClient

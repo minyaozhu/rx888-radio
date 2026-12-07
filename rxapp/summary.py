@@ -24,7 +24,7 @@ log = logging.getLogger("summary")
 
 LMS = Path.home() / ".lmstudio" / "bin" / "lms"
 URL = "http://127.0.0.1:1234"
-MODEL = "qwen/qwen3.8-27b"
+MODEL = "qwen/qwen4-35b-a3b"         # MoE, ~3B active: ~4x faster than Qwen 3.8 27B on this Mac (32 GB loaded)
 IDENT = "rxapp-summary"            # the loaded model's name in LM Studio
 CONTEXT = 32768
 TTL_SEC = 900
@@ -124,16 +124,39 @@ def ensure_model(say=lambda s: None):
                 break
             except (urllib.error.URLError, OSError):
                 time.sleep(1)
-    if IDENT not in _lms("ps", timeout=30):
+    global _ident
+    loaded = json.loads(_lms("ps", "--json", timeout=30) or "[]")
+    _ident, unload = pick_instance(loaded)
+    for ident in unload:              # one copy of the model fills two thirds of memory: never load a second
+        say("reloading the model with room for long transcripts…")
+        _lms("unload", ident, timeout=120)
+    if _ident is None:
         say("loading the model (first time: about a minute)…")
         _lms("load", MODEL, "-y", "--identifier", IDENT, "--ttl", str(TTL_SEC), "-c", str(CONTEXT), timeout=600)
+        _ident = IDENT
+
+
+_ident = IDENT
+
+
+def pick_instance(loaded: list):
+    """From `lms ps --json`: (identifier to use or None to load ours, identifiers to unload first). Ours is used;
+    else a copy of MODEL loaded elsewhere (e.g. in LM Studio's chat) with enough context; one with too little
+    context is unloaded, since two copies don't fit in memory."""
+    mine = [m for m in loaded if m.get("modelKey") == MODEL]
+    if any(m.get("identifier") == IDENT for m in mine):
+        return IDENT, []
+    big = [m["identifier"] for m in mine if (m.get("contextLength") or 0) >= CONTEXT]
+    if big:
+        return big[0], []
+    return None, [m["identifier"] for m in mine]
 
 
 THINK_TOKENS = 6000                # the model reasons before it answers (it can't be turned off); room for both
 
 
 def chat(prompt: str, max_tokens: int = 2000) -> str:
-    r = _http("/v1/chat/completions", {"model": IDENT, "temperature": 0.2, "max_tokens": max_tokens + THINK_TOKENS,
+    r = _http("/v1/chat/completions", {"model": _ident, "temperature": 0.2, "max_tokens": max_tokens + THINK_TOKENS,
                                        "reasoning_effort": "low",
                                        "messages": [{"role": "system", "content": SYSTEM},
                                                     {"role": "user", "content": prompt}]}, timeout=1800)

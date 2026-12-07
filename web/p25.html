@@ -226,7 +226,7 @@ button.on{background:var(--magenta);border-color:var(--magenta);color:#fff}
     Live listening plays the calls as dsd-fme decodes them: “Follow activity” stays with the conversation (talkgroup) it's
     playing, waiting up to 5 s for a reply on any voice channel, and moves to the next one when that goes quiet; picking a talkgroup
     plays only that one. A voice channel's first call can lose its first second while its decoder starts. Encrypted calls are never followed, so they stay silent.
-    The situation summary is written by a local model (LM Studio, Qwen 3.8 27B) from the transcripts, on this computer; the transcripts
+    The situation summary is written by a local model (LM Studio, Qwen4 35B A3B) from the transcripts, on this computer; the transcripts
     are never sent anywhere. To pin its incidents on the map, only the places it names (address, cross streets or business, and city)
     are looked up with OpenStreetMap (Nominatim, and Overpass for cross streets). Places misheard by the speech recognition can't be
     placed or land on the wrong spot; a dashed ring marks a pin placed only by its street. Transcripts have errors and the model can
