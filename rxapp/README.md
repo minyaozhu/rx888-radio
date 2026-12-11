@@ -213,6 +213,12 @@ session's `keyed_t0` minus 0.4 s). rxapp keeps every channel's last 6 s of RTP p
 at most 400 per channel) and sends those first, then the live audio; the page plays it that far behind real time
 and catches up when the channel goes quiet.
 
+The other half of "the voice is often muted": radiod's FM squelch opens at 8 dB SNR over the 12.5 kHz channel,
+while the session counts a key-up at +12 dB in one spectrum bin, only ~5–7 dB over the channel. About half the
+low-band key-ups came with no audio at all (live, and in the recordings) and the rest 0.2–0.6 s late. The
+session's FM channels (safety, UHF, marine, APRS) now ask for a 3 / 1 dB squelch (`POST /api/channels`
+`squelch_db: [open, close]`, applied by rxapp whenever it opens the channel, e.g. after a tuner move): in a
+150 s test every key-up had audio, starting ~0.4 s before the key-up was seen.
 
 - **What's in reach.** Most Bay Area city police use trunked digital systems on UHF/700/800 MHz, many
   encrypted, and the antenna is weak there anyway. In the clear and in reach: **CHP's low band** (39–46 MHz,

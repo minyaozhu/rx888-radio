@@ -1960,6 +1960,28 @@ def test_new_channel_switches_agc_on_after_the_seed_gain():
     assert calls[-1] != "set_gain"
 
 
+def test_voice_channel_reopens_with_its_lower_fm_squelch():
+    """radiod's FM squelch (8 / 7 dB) stayed shut through about half the low-band key-ups the voice session
+    recorded: its channels ask for 3 / 1 dB, applied whenever the channel is (re)opened."""
+    import asyncio
+    from rxapp.radio import Radio
+    calls = []
+
+    class Ctl:
+        def __getattr__(self, name):
+            return lambda *a, **k: calls.append((name, a))
+    r = Radio()
+    r.ctl = Ctl()
+    ch = Channel(3, 41.1025e6, "nfm", kind="safety", squelch=tuple(vs.FM_SQUELCH_DB))
+    plain = Channel(4, 42.8e6, "nfm")
+    r.channels = {3: ch, 4: plain}
+    asyncio.run(r._open(ch))
+    assert ("set_squelch", (3, False, 3.0, 1.0)) in calls
+    calls.clear()
+    asyncio.run(r._open(plain))
+    assert not [c for c in calls if c[0] == "set_squelch"]           # other channels keep radiod's squelch
+
+
 def test_every_voice_session_service_may_make_channels():
     """voice_session.py makes its channels with kind = the profile's service; rxapp refused "uhf" (and "aprs"),
     so the UHF radio tab never got a channel."""

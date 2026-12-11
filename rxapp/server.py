@@ -196,6 +196,7 @@ class NewChannel(BaseModel):
     band: Optional[str] = None
     kind: str = "listen"                # listen (a page's own) | air | safety (voice_session.py's recorders)
     keep_tuner: bool = False            # VHF outside the tuner window: stay parked rather than move the tuner
+    squelch_db: Optional[List[float]] = None   # FM squelch [open, close] dB SNR instead of radiod's [8, 7]
 
 
 class ChannelUpdate(BaseModel):
@@ -1291,8 +1292,11 @@ async def create_channel(body: NewChannel):
     try:
         if body.kind not in CHANNEL_KINDS:
             raise ValueError(f"kind is one of {', '.join(CHANNEL_KINDS)}")
+        sq = body.squelch_db
+        if sq is not None and not (len(sq) == 2 and 0 <= sq[1] < sq[0] <= 30):
+            raise ValueError("squelch_db is [open, close] dB with 0 <= close < open <= 30")
         ch = await S.radio.create(body.freq_hz, body.mode, body.label, kind=body.kind, band=body.band,
-                                  move_tuner=not body.keep_tuner)
+                                  move_tuner=not body.keep_tuner, squelch=sq)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return ch.to_dict()

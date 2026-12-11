@@ -47,6 +47,7 @@ class Channel:
     filter_hz: Optional[tuple] = None  # (low, high) audio passband instead of the preset's
     stereo: bool = False            # WFM: decode FM stereo (two interleaved channels at 48 kHz)
     fixed_rate: Optional[int] = None  # output sample rate instead of the mode's (CW skimmer: 48 kHz wide USB)
+    squelch: Optional[tuple] = None   # FM squelch (open, close) dB instead of radiod's 8 / 7 (voice_session's recorders)
     packets: Optional[int] = None   # radiod's output packet count, for stall detection
     packets_t: Optional[float] = None
     reopens: int = 0
@@ -174,6 +175,8 @@ class Radio:
             await asyncio.to_thread(self.ctl.set_filter, ch.ssrc, *ch.filter_hz)
         if ch.mode == "wfm" and ch.stereo:
             await asyncio.to_thread(self.ctl.set_output_channels, ch.ssrc, 2)
+        if ch.squelch:              # radiod's FM squelch (not its SNR squelch, which stays off), every (re)open
+            await asyncio.to_thread(self.ctl.set_squelch, ch.ssrc, False, *ch.squelch)
         ch.parked, ch.opened = False, time.time()
         if ch.mode in AGC_MODES:
             self._agc_checks.add(asyncio.create_task(self._ensure_agc(ch, ch.opened)))
@@ -209,7 +212,7 @@ class Radio:
 
     async def create(self, freq_hz: float, mode: str = "am", label: str = "", kind: str = "listen",
                      band: Optional[str] = None, filter_hz: Optional[tuple] = None, move_tuner: bool = True,
-                     rate: Optional[int] = None) -> Channel:
+                     rate: Optional[int] = None, squelch: Optional[tuple] = None) -> Channel:
         band = band or self.band
         self._check(freq_hz, mode, band)
         if band == "vhf" and band == self.band and not self.vhf_paused and not self.vhf.in_window(freq_hz):
@@ -220,7 +223,7 @@ class Radio:
         ssrc = secrets.randbelow(0x7FFFFFFF - 1000) + 1000  # stay clear of radiod's static channels
         ch = Channel(ssrc=ssrc, freq_hz=freq_hz, mode=mode, label=label, kind=kind, band=band,
                      sample_rate=rate or MODES[mode][1] or 48000, parked=True, filter_hz=filter_hz,
-                     fixed_rate=rate if band == "hf" else None)
+                     fixed_rate=rate if band == "hf" else None, squelch=tuple(squelch) if squelch else None)
         self.channels[ssrc] = ch
         if band == self.band and not (band == "vhf" and self.vhf_paused) and \
                 not (band == "vhf" and not self.vhf.in_window(freq_hz)):

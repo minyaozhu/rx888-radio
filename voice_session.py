@@ -1104,8 +1104,11 @@ class Session:
             return
         prof, win = self.win.profile, self.win
         try:
-            ch = call("POST", "/channels", {"freq_hz": float(f), "mode": prof.mode, "band": win.band,
-                                            "label": f"{prof.label} {f / 1e6:.4f}", "kind": prof.service})
+            body = {"freq_hz": float(f), "mode": prof.mode, "band": win.band,
+                    "label": f"{prof.label} {f / 1e6:.4f}", "kind": prof.service}
+            if prof.mode in ("nfm", "fm"):
+                body["squelch_db"] = list(FM_SQUELCH_DB)
+            ch = call("POST", "/channels", body)
         except Exception as e:
             log.warning("channel %.4f: %s", f / 1e6, e)
             return
@@ -1381,6 +1384,12 @@ def plan_points(text: str):
         pts.append((busy / 100.0, secs, every))
     return sorted(pts)
 
+
+# radiod's FM squelch opens at 8 dB SNR over the 12.5 kHz channel; this session counts a key-up at +12 dB in a
+# spectrum bin, which is only ~5-7 dB over the channel: about half the key-ups on the low band came with no
+# audio at all (live or recorded), and the rest 0.2-0.6 s late. At 3 / 1 dB every key-up had audio, from
+# ~0.4 s before the key-up was seen (Dec 2026).
+FM_SQUELCH_DB = (3.0, 1.0)
 
 IGNORE_FILE = CONFIG.data_dir / "voice_ignore.json"   # written by rxapp (POST /api/voice/ignore)
 
