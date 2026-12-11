@@ -67,9 +67,10 @@ python3 -m venv .venv
 
 `pyusb` needs `libusb` (`brew install libusb`).
 
-Outside the US, set the region before the first start: `"region": "iaru1"` in `rxapp_data/settings.json` (or
-`RXAPP_REGION=iaru1`) for European frequencies (APRS 144.800, PMR446, 8.33 kHz airband, the IARU Region 1 band
-plan, 9 kHz AM and 100 kHz FM broadcast rasters), and your locator on the FT8 page so the maps open on you. See
+Outside the US, pick the region in **⚙ Settings** (top bar) and restart, or set it before the first start:
+`"region": "iaru1"` in `rxapp_data/settings.json` (or `RXAPP_REGION=iaru1`), for European frequencies (APRS
+144.800, PMR446, 8.33 kHz airband, the IARU Region 1 band plan, 9 kHz AM and 100 kHz FM broadcast rasters); set
+your locator there too, so the maps open on you. See
 [rxapp/README.md, Region](rxapp/README.md#region).
 
 Firmware: put `SDDC_FX3.img` from the [ik1xpv/ExtIO_sddc](https://github.com/ik1xpv/ExtIO_sddc) releases in `fw/` (it isn't committed).

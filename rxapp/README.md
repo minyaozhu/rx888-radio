@@ -26,10 +26,12 @@ or the SoapySDDC scripts.
 ### Region
 
 rxapp started as a San Francisco Bay Area receiver. The frequencies that depend on where you are follow a
-**region** setting (`rxapp/region.py`): `us` (the default) or `iaru1` (Europe, Africa, Middle East). Set it in
-`rxapp_data/settings.json` (`"region": "iaru1"`), with `RXAPP_REGION=iaru1` (wins over the file), or
-`POST /api/region {"region": "iaru1"}`. It is read when rxapp and `voice_session.py` start, so restart both after
-a change; `GET /api/region` says what is in use and what the next start will pick (`next`, `restart`).
+**region** setting (`rxapp/region.py`): `us` (the default) or `iaru1` (Europe, Africa, Middle East). Pick it in
+**⚙ Settings** in the top bar (with the *Home* locator), or set `"region": "iaru1"` in `rxapp_data/settings.json`,
+or `RXAPP_REGION=iaru1` (wins over both; the panel then shows the region greyed out). It is read when rxapp and
+`voice_session.py` start, so restart both after a change: the panel says so until then. `GET /api/region` says
+what is in use and what the next start will pick (`next`, `restart`); `POST /api/region {"region", "qth"}` sets
+either. A new locator shows on the maps when a page reloads; one that moves the ADS-B area also needs a restart.
 
 | | `us` | `iaru1` |
 |---|---|---|

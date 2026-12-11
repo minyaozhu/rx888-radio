@@ -2903,6 +2903,15 @@ def test_region_api_saves_the_choice_for_the_next_start(tmp_path, monkeypatch):
     assert r["saved"] == other and r["next"] == other and r["restart"] and r["name"] == server.REGION.name
     assert _json.loads((tmp_path / "settings.json").read_text())["region"] == other     # kept by Runtime.save()
     assert c.post("/api/region", json={"region": "mars"}).status_code == 400
+    # the locator: saved and cleaned up; one far from the start's moves the ADS-B area, so a restart is due
+    monkeypatch.setattr(server, "region_load", lambda: server.REGION)
+    monkeypatch.setattr(server, "_START_ADSB_CENTRE", (37.6, -122.2))
+    rt.qth = "CM87"
+    r = c.post("/api/region", json={"qth": "cm87tj"}).json()
+    assert r["qth"] == "CM87tj" and not r["restart"]                     # still the Bay: nothing to restart
+    r = c.post("/api/region", json={"qth": "jo91ab"}).json()
+    assert r["qth"] == "JO91ab" and r["restart"] and r["home"] == [51.0625, 18.041666666666668]
+    assert c.post("/api/region", json={"qth": "Warsaw"}).status_code == 400 and rt.qth == "JO91ab"
     js = c.get("/api/region.js")
     assert js.headers["content-type"].startswith("text/javascript")
     assert js.text.startswith("window.REGION = {") and "window.regionView = function" in js.text

@@ -7,6 +7,7 @@ Run:  .venv/bin/python -m rxapp          (then open http://127.0.0.1:8090)
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -232,16 +233,24 @@ async def info():
 
 # ---------------------------------------------------------------- region (rxapp/region.py)
 class RegionPick(BaseModel):
-    region: str
+    region: Optional[str] = None        # us | iaru1
+    qth: Optional[str] = None           # the receiver's Maidenhead locator (as on the FT8 page)
+
+
+# what this rxapp started with: the ADS-B area and the voice session's position reference are set from it at start
+_START_ADSB_CENTRE = region_centre(RUNTIME.qth, (37.6, -122.2))
 
 
 @app.get("/api/region")
 async def region_info():
     """The regional frequencies in use (APRS, band plans, FM raster, ...) and the receiver's locator. "saved" is
-    the setting; "next" what the next start of rxapp and voice_session.py will use (RXAPP_REGION wins), "restart"
-    whether that differs from the region in use now."""
+    the setting; "next" what the next start of rxapp and voice_session.py will use (RXAPP_REGION wins), "env" set
+    when RXAPP_REGION overrides the setting, "restart" whether a restart is needed for what was saved to take
+    effect (another region, or a locator that moves the ADS-B area)."""
     nxt = region_load().name                       # what the next start picks (RXAPP_REGION wins over the setting)
-    return {**region_info_dict(REGION, RUNTIME.qth), "saved": RUNTIME.region, "next": nxt, "restart": nxt != REGION.name}
+    moved = region_centre(RUNTIME.qth, (37.6, -122.2)) != _START_ADSB_CENTRE
+    return {**region_info_dict(REGION, RUNTIME.qth), "saved": RUNTIME.region, "next": nxt,
+            "env": bool(os.environ.get("RXAPP_REGION")), "restart": nxt != REGION.name or moved}
 
 
 @app.get("/api/region.js")
@@ -266,11 +275,19 @@ _REGION_VIEW_JS = """window.regionView = function (lat, lon, zoom) {
 
 @app.post("/api/region")
 async def region_set(body: RegionPick):
-    if body.region not in REGIONS:
+    """The Settings panel (index.html): the region and / or the locator. Saved now; the region takes effect when
+    rxapp and voice_session.py next start, the locator on the maps when a page reloads."""
+    if body.region is not None and body.region not in REGIONS:
         raise HTTPException(400, f"region is one of {', '.join(REGIONS)}")
-    RUNTIME.region = body.region
+    g = (body.qth or "").strip()
+    if body.qth is not None and not re.fullmatch(r"[A-Ra-r]{2}\d{2}([A-Xa-x]{2})?", g):
+        raise HTTPException(400, "give a Maidenhead locator like CM87 or JO91ab")
+    if body.region is not None:
+        RUNTIME.region = body.region
+    if body.qth is not None:
+        RUNTIME.qth = g[:2].upper() + g[2:4] + g[4:].lower()
     RUNTIME.save()
-    S.store.event("region", region=body.region)
+    S.store.event("region", region=RUNTIME.region, qth=RUNTIME.qth)
     return await region_info()
 
 

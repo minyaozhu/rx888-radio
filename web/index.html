@@ -44,6 +44,15 @@ iframe.on{display:block}
 .dialst.ok{color:var(--good)} .dialst.bad{color:var(--bad)}
 #ctrlHud{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:30;background:rgba(20,28,36,.92);color:#fff;font:600 18px/1.3 -apple-system,system-ui,sans-serif;padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 #ctrlHud.on{opacity:1}
+#setPanel{position:fixed;top:54px;right:16px;z-index:20;width:min(460px,calc(100vw - 32px));background:var(--bar);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:14px 16px}
+#setPanel h2{margin:0 0 10px;font-size:16px}
+#setPanel label{display:grid;gap:4px;margin:0 0 12px;font-weight:600;font-size:13px}
+#setPanel select,#setPanel input{font:inherit;font-weight:400;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+#setPanel input{font-family:ui-monospace,"SF Mono",Menlo,monospace;width:9em}
+#setPanel .hint{font-weight:400;color:var(--muted);font-size:12px}
+#setPanel button{font:inherit;font-size:12px;padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+#setMsg{font-size:13px;margin:4px 0 10px;padding:7px 10px;border-radius:6px;border:1px solid var(--line)}
+#setMsg.warn{border-color:var(--accent);color:var(--accent)} #setMsg.bad{border-color:var(--bad);color:var(--bad)}
 </style>
 </head>
 <body>
@@ -51,7 +60,21 @@ iframe.on{display:block}
   <nav id="tabs" aria-label="Features"></nav>
   <div class="spacer"></div>
   <div class="health" id="health"><i></i>…</div>
+  <button class="ctrlbtn" id="setBtn" title="Settings: region and the receiver's locator">⚙ Settings</button>
   <button class="ctrlbtn" id="ctrlBtn" title="Controller: keys and the Ulanzi Dial">🎛 Controller</button>
+</div>
+<div id="setPanel" hidden>
+  <h2>Settings</h2>
+  <label>Region
+    <select id="setRegion"></select>
+    <span class="hint">Regional frequencies: APRS, band plans, broadcast rasters, airband spacing, SSTV, 60 m, TV.</span>
+  </label>
+  <label>Home locator
+    <input type="text" id="setQth" spellcheck="false" autocomplete="off" maxlength="6" placeholder="CM87">
+    <span class="hint">Your Maidenhead square (4 or 6 characters): distances, the maps' opening view, the ADS-B area.</span>
+  </label>
+  <div id="setMsg" hidden></div>
+  <div class="ctrlfoot"><span style="flex:1"></span><button id="setClose">Close</button></div>
 </div>
 <div id="ctrlPanel" hidden>
   <h2>Controller</h2>
@@ -133,6 +156,42 @@ async function health() {
   } catch (e) { el.className = 'health bad'; el.lastChild.textContent = 'rxapp not reachable'; }
 }
 health(); setInterval(health, 5000);
+
+// ---- Settings (rxapp/region.py, /api/region): one place for what applies to the whole app
+const setEl = (id) => document.getElementById(id);
+function setDraw(r) {
+  const sel = setEl('setRegion');
+  sel.innerHTML = Object.entries(r.regions).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  sel.value = r.saved;
+  sel.disabled = r.env;
+  if (document.activeElement !== setEl('setQth')) setEl('setQth').value = r.qth || '';
+  const m = setEl('setMsg'), in_use = r.regions[r.name], next = r.regions[r.next];
+  m.className = r.restart ? 'warn' : '';
+  m.textContent = r.env ? `Set by RXAPP_REGION (${in_use}); change it where rxapp is started.`
+    : r.restart ? (r.next !== r.name ? `In use: ${in_use}. ${next} applies after rxapp and the voice session are restarted.`
+                                     : 'The new locator moves the ADS-B area: it applies after rxapp and the voice session are restarted.')
+    : `In use: ${in_use}.`;
+  m.hidden = false;
+}
+async function setLoad() { try { setDraw(await (await fetch('/api/region')).json()); } catch (e) { /* rxapp restarting */ } }
+async function setSave(body) {
+  const m = setEl('setMsg');
+  try {
+    const r = await fetch('/api/region', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (!r.ok) { m.className = 'bad'; m.textContent = d.detail || r.statusText; m.hidden = false; return; }
+    setDraw(d);
+    if (body.qth) m.textContent += ' Pages show the new locator after a reload.';
+  } catch (e) { m.className = 'bad'; m.textContent = 'rxapp not reachable'; m.hidden = false; }
+}
+setEl('setBtn').addEventListener('click', () => {
+  const p = setEl('setPanel'); p.hidden = !p.hidden;
+  if (!p.hidden) { setEl('ctrlPanel').hidden = true; setLoad(); }
+});
+setEl('ctrlBtn').addEventListener('click', () => { setEl('setPanel').hidden = true; });
+setEl('setClose').addEventListener('click', () => { setEl('setPanel').hidden = true; });
+setEl('setRegion').addEventListener('change', (e) => setSave({region: e.target.value}));
+setEl('setQth').addEventListener('change', (e) => setSave({qth: e.target.value.trim()}));
 </script>
 <script src="controller.js?v=11"></script>
 <script>show(location.hash.slice(1));</script>
