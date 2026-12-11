@@ -724,12 +724,11 @@ const AIRBAND = [118e6, 137e6];
 window.miniSpecRange = () => {
   const r = miniSpec.voice(S.status, 'air', audio.on && freqOf(audio.ssrc)
     ? [{f: +freqOf(audio.ssrc), play: true, width: 25000, label: $('chan').value === 'follow' ? 'following' : 'listening'}] : []);
-  if (!r) return null;
   const st = S.status || {}, wins = (st.windows || []).filter((w) => w.service === 'air' && w.hi > w.lo);
   const on = wins.find((w) => w.name === st.window);
   const fmt = (f) => (f / 1e6).toFixed(1);
-  return {lo: AIRBAND[0], hi: AIRBAND[1], marks: r.marks,
+  return {lo: AIRBAND[0], hi: AIRBAND[1], marks: r ? r.marks : [],
           label: `Airband ${fmt(AIRBAND[0])}–${fmt(AIRBAND[1])} MHz · ` + (on ? `on ${on.name}` : 'receiver elsewhere'),
           segs: wins.map((w) => ({lo: w.lo, hi: w.hi, label: w.name, on: w === on})),
-          zoom: r.zoom || (on ? {lo: on.lo, hi: on.hi, label: `${on.name} window · ${fmt(on.lo)}–${fmt(on.hi)} MHz`, marks: r.marks} : null)};
+          zoom: (r && r.zoom) || (on ? {lo: on.lo, hi: on.hi, label: `${on.name} window · ${fmt(on.lo)}–${fmt(on.hi)} MHz`, marks: r ? r.marks : []} : null)};
 };

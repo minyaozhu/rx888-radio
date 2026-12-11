@@ -324,7 +324,8 @@ $('tEmpty').addEventListener('change', tDraw);
 api('/api/ssb/transcribe').then((st) => { $('tOn').checked = st.enabled; tStatus(null); }).catch(() => {});
 tPoll(); setInterval(tPoll, 3000); setInterval(beat, 4000);
 
-// the spectrum tile (minispec.js): around the channel playing; nothing playing: what the receiver sees
+// the spectrum tile (minispec.js): around the channel playing; nothing playing: the section's range (Amateur:
+// 160-10 m, each band a segment; other sections: the span of their channels)
 const SSB_CONTEXT = [[1.8e6, 2e6, '160 m'], [3.5e6, 4e6, '80 m'], [5.25e6, 5.45e6, '60 m'], [7e6, 7.3e6, '40 m'], [14e6, 14.35e6, '20 m'],
   [18.068e6, 18.168e6, '17 m'], [21e6, 21.45e6, '15 m'], [24.89e6, 24.99e6, '12 m'], [28e6, 29.7e6, '10 m']];
 // listening: on an amateur band, the whole amateur range (160-10 m, each band a segment, the channel's lit);
@@ -364,4 +365,17 @@ function scanContext() {
           label: `SSB scan · ${name} · ${(lo / 1e6).toFixed(2)}–${(hi / 1e6).toFixed(2)} MHz`,
           zoom: live ? miniSpec.scanRange('SSB scan, this part') : null};
 }
-window.miniSpecRange = () => (S.scanning ? scanContext() : S.playing ? ssbContext() : null);
+function idleContext() {
+  const ham = () => {
+    const segs = SSB_CONTEXT.map(([lo, hi, name]) => ({lo, hi, label: name}));
+    const lo = segs[0].lo, hi = segs[segs.length - 1].hi, pad = (hi - lo) * 0.02;
+    return {lo: Math.max(0, lo - pad), hi: hi + pad, segs, label: `Amateur ${(lo / 1e6).toFixed(1)}–${(hi / 1e6).toFixed(1)} MHz`};
+  };
+  if (S.sec === 'ham' || !S.data) return ham();
+  const fs = (S.data.channels || []).filter((c) => c.group === S.sec && c.reachable).map((c) => c.freq_hz);
+  if (!fs.length) return ham();
+  const lo = Math.min(...fs) - 20e3, hi = Math.max(...fs) + 20e3, pad = (hi - lo) * 0.02;
+  return {lo: Math.max(0, lo - pad), hi: hi + pad, marks: fs.map((f) => ({f, label: ''})),
+          label: `${(S.data.groups || {})[S.sec] || S.sec} · ${(lo / 1e6).toFixed(2)}–${(hi / 1e6).toFixed(2)} MHz`};
+}
+window.miniSpecRange = () => (S.scanning ? scanContext() : S.playing ? ssbContext() : idleContext());

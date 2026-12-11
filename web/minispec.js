@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A spectrum + waterfall tile (like one of the Radio tab's panels) in the top right corner of a page, on the
 // range the page is working on. The page says what that is by defining window.miniSpecRange(), called once a
-// second: it returns {lo, hi, label, marks: [{f, label}]} (Hz), or null for what the receiver sees now (the HF
-// input or the VHF tuner's window). Helpers for it: miniSpec.voice(status, service) for the voice-session pages,
+// second: it returns {lo, hi, label, marks: [{f, label}]} (Hz): the page's own range, whatever the receiver is on
+// (null only while its data loads: the tile then waits, or keeps its last range). Helpers for it: miniSpec.voice(status, service) for the voice-session pages,
 // miniSpec.around(f, mode) for a tuned SSB / AM / FM frequency.
 // Data: /ws/panels (rxapp/panels.py), the Radio tab's feed. An HF range is live while the receiver is on HF; a
 // VHF range is live while the tuner's 8.4 MHz window covers it; otherwise the tile shows its last picture.
@@ -63,9 +63,12 @@
     M.colT = new Float64Array(spec.width);
     wctx.fillStyle = T().bg; wctx.fillRect(0, 0, wf.width, wf.height);
   }
-  // the range on screen: the page's, or (until the page says) what the receiver sees now
+  // the range on screen: the page's. A page that defines miniSpecRange never shows what the receiver happens to
+  // be on instead: until it says (its data still loading), the tile waits; a null later keeps the last range.
+  // Only a page without miniSpecRange gets what the receiver sees now.
   function range() {
     if (M.want) return M.want;
+    if (typeof window.miniSpecRange === 'function') return null;
     const i = M.info;
     if (!i) return null;
     if (i.band === 'vhf' && i.vhf.center_hz) {
@@ -149,7 +152,11 @@
   }
   function niceStep(x) { const p = 10 ** Math.floor(Math.log10(x)), m = x / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
   function draw(r) {
-    if (!r) return;
+    if (!r) {
+      const st = box.querySelector('.ms-st');
+      st.className = 'ms-st'; st.textContent = M.info ? 'loading this page…' : 'connecting…';
+      return;
+    }
     const t = T(), W = spec.width, H = spec.height, d = devicePixelRatio || 1, span = r.hi - r.lo, tnow = Date.now() / 1000;
     const {floor, ceil} = M.levels, X = (f) => (f - r.lo) / span * W;
     sctx.fillStyle = t.bg; sctx.fillRect(0, 0, W, H);
@@ -251,6 +258,7 @@
     try { r = window.miniSpecRange(); } catch (e) { return; }
     if (same(r, lastAsked)) return;
     lastAsked = r;
+    if (!r && M.want) return;                              // keep the page's last range, never the receiver's
     // the zoom button: only while the page offers a closer look; zoomed shows that instead
     const z = r && r.zoom;
     if (!z) M.zoomed = false;
@@ -264,15 +272,25 @@
   window.miniSpec = {
     // a voice_session.py page (status from /api/<service>): the window it is listening on, with the channels on
     // the air; while the receiver is on another page's window, this page's own (first) window
+    // Several windows on the same input (UHF voice's 454 / 463): all of them side by side, each a segment, the one
+    // the receiver is on lit, whichever window the receiver is on (or none). Windows on different inputs (public
+    // safety: low band on HF, VHF-high on the tuner) can't share one picture: the one the receiver is on, else the first.
     voice(st, service, extra) {
-      const wins = (st && st.windows) || [];
-      const cur = wins.find((w) => w.name === st.window && w.service === service);
-      const w = cur || wins.find((x) => x.service === service);
-      if (!w || !(w.hi > w.lo)) return null;
+      const all = ((st && st.windows) || []).filter((x) => x.service === service && x.hi > x.lo);
+      const cur = all.find((w) => w.name === st.window);
+      const w = cur || all[0];
+      if (!w) return null;
       const marks = cur ? Object.keys(st.keyed || {}).map((f) => ({f: +f, label: mhz(+f)})) : [];
       // the channel listened to (a play mark) is the zoom button's close-up: 200 kHz around it
       const p = (extra || []).find((m) => m.play);
       const zoom = p ? {lo: p.f - 100e3, hi: p.f + 100e3, label: `${mhz(p.f)} MHz · ${p.label || 'listening'}`, marks: [p]} : null;
+      const cov = (M.info && M.info.coverage_hz) || 64.8e6, hf = (x) => x.hi <= cov;
+      if (all.length > 1 && all.every((x) => hf(x) === hf(all[0]))) {
+        const lo = Math.min(...all.map((x) => x.lo)), hi = Math.max(...all.map((x) => x.hi));
+        return {lo, hi, label: `${all.map((x) => x.name).join(' + ')} windows · ${mhz(lo)}–${mhz(hi)} MHz`,
+                segs: all.map((x) => ({lo: x.lo, hi: x.hi, label: x.name, on: x === cur})), marks: marks.concat(extra || []),
+                zoom: zoom || (cur ? {lo: cur.lo, hi: cur.hi, label: `${cur.name} window · ${mhz(cur.lo)}–${mhz(cur.hi)} MHz`, marks} : null)};
+      }
       return {lo: w.lo, hi: w.hi, label: `${w.name} window · ${mhz(w.lo)}–${mhz(w.hi)} MHz`, marks: marks.concat(extra || []), zoom};
     },
     // the band scan running now: {band_lo, band_hi, lo, hi} (lo / hi: the part being captured), or null. A page
@@ -294,7 +312,7 @@
       return {lo: f + side[0], hi: f + side[1], label: label || `${fmt(f)} ${String(mode || '').toUpperCase()}`,
               marks: [{f: f + (pass[0] + pass[1]) / 2, width: pass[1] - pass[0], play: true, label: 'listening'}]};
     },
-    // r: {lo, hi, label, marks} in Hz; null = what the receiver sees now
+    // r: {lo, hi, label, marks} in Hz; null = none yet (a page without miniSpecRange: what the receiver sees now)
     set(r) {
       const was = range();
       M.want = r && r.hi > r.lo ? r : null;

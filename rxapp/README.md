@@ -43,6 +43,8 @@ or the SoapySDDC scripts.
 | **SSB voice** | Known HF voice channels (amateur nets and calling frequencies, Pacific aviation and VOLMET, USAF HFGCS, Coast Guard) with a voice-band signal check, and conversations found anywhere in the amateur phone bands. See [SSB voice](#ssb-voice). |
 | **Recovery** | A supervisor restarts radiod when it stops answering (USB unplug, crash) and re-creates every channel with the same SSRC; open pages reconnect and re-create their channel. |
 
+Every tab other than Listen has a **spectrum tile** in its top right corner (`web/minispec.js`), always on that tab's own range: airband 118–137 MHz, the voice windows a tab uses (UHF voice: both its windows side by side), the decoded bands for FT8 / FT4 / WSPR / CW / SSTV, a survey's whole sweep (UHF 200–1000, L-band 1000–1700 MHz), SSB's section (Amateur 160–10 m) when nothing plays. It never shows what the receiver happens to be on instead: parts the receiver isn't on keep their last picture, greyed, with its age. Public safety's two windows are on different inputs (low band on HF, VHF-high on the tuner), so its tile shows the one the receiver is on, else low band.
+
 ## How VHF works with radiod
 
 radiod's RX-888 driver has no working VHF support ("VHF tuner does not work yet"), but it doesn't need

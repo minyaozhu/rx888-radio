@@ -280,5 +280,7 @@ function drawTable() {
   drawCards(); drawTable(); setView(zb[0]);
 })();
 
-// the spectrum tile (minispec.js): while a live survey runs, its whole range with the window being swept highlighted
-window.miniSpecRange = () => (LIVE.running && miniSpec.scan() ? miniSpec.scanRange('UHF survey') : null);
+// the spectrum tile (minispec.js): the survey's range, 200-1000 MHz; while a live survey runs, its range with the
+// window being swept highlighted. Parts the tuner hasn't been on keep their last picture (or stay empty).
+window.miniSpecRange = () => (LIVE.running && miniSpec.scan() ? miniSpec.scanRange('UHF survey')
+  : {lo: 200e6, hi: 1000e6, label: 'UHF · 200–1000 MHz'});
