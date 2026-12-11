@@ -206,11 +206,20 @@ function wantedSsrc() {
   const best = Object.keys(ch).sort((a, b) => speechShare(b) - speechShare(a))[0];          // starting: the most talkative
   return best ? ch[best] : null;
 }
-function connect(ssrc) {
+// When the page moves to a channel that has just keyed up, the first second or two is already over (it
+// waits MIN_KEY_MS, and the status takes up to ~0.6 s to arrive): ask rxapp for the transmission from its
+// start (it keeps the last few seconds of every channel) and play it a little behind real time.
+const PREROLL_S = 0.4;                      // before the session's key-up time: the carrier rises within a frame
+function keyStart(ssrc) {
+  const f = freqOf(ssrc), t0 = f && (S.status.keyed_t0 || {})[f];
+  return t0 ? t0 - PREROLL_S : null;
+}
+function connect(ssrc, since) {
   if (audio.ws) { const w = audio.ws; audio.ws = null; w.onmessage = w.onclose = null; w.close(); }
   audio.ssrc = ssrc;
   if (!ssrc || !audio.on) return;
-  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws/audio/${ssrc}`);
+  const q = since ? `?since=${since.toFixed(2)}` : '';
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws/audio/${ssrc}${q}`);
   ws.binaryType = 'arraybuffer';
   ws.onmessage = (e) => {
     const rate = new DataView(e.data).getUint32(0, true);
@@ -221,7 +230,8 @@ function connect(ssrc) {
     const src = audio.ctx.createBufferSource();
     src.buffer = buf; src.connect(audio.gain);
     const now = audio.ctx.currentTime;
-    if (audio.next < now + 0.05 || audio.next > now + 1.0) audio.next = now + 0.2;
+    // behind by up to the replayed start of a transmission; it catches up when the channel goes quiet
+    if (audio.next < now + 0.05 || audio.next > now + 8.0) audio.next = now + 0.2;
     src.start(audio.next); audio.next += buf.duration;
   };
   ws.onclose = () => { if (audio.ws === ws && audio.on) setTimeout(() => audio.on && connect(wantedSsrc()), 1000); };
@@ -260,7 +270,7 @@ function followTick() {
   trackKeys();
   if (!audio.on || $('chan').value !== 'follow') return;
   const want = wantedSsrc();
-  if (want && want !== audio.ssrc) { connect(want); drawChans(); }
+  if (want && want !== audio.ssrc) { connect(want, keyStart(want)); drawChans(); }
 }
 setInterval(async () => {
   if (!audio.on || $('chan').value !== 'follow' || !S.session) return;

@@ -2729,3 +2729,24 @@ def test_a_failed_window_switch_is_retried_not_fatal(monkeypatch):
     assert s.w == 1 and s.pending_window[0] == 0     # still on towers, approach pending
     s.set_window(s.pending_window[0])
     assert s.w == 0 and s.pending_window is None and tries == [0, 0]
+
+
+# ---- live audio from the start of a transmission (rtp.RtpHub.recent, /ws/audio?since=) ---------------------
+def test_rtp_hub_keeps_recent_audio_to_replay_a_transmission_from_its_start():
+    from rxapp import rtp
+    hub = rtp.RtpHub("127.0.0.1", 5004)
+    be = lambda v: np.array([v] * 4, ">i2").tobytes()
+    for k in range(10):                                   # one packet every second, values 0..9
+        hub.keep(7, 120, be(k), now=1000.0 + k)
+    got = hub.recent(7, since=1007.0)                     # from 1007 on, little-endian, in order
+    assert [np.frombuffer(p, "<i2")[0] for p in got] == [7, 8, 9]
+    assert [t for t, _, _ in hub.recent_pkts[7]][0] >= 1009.0 - rtp.RECENT_SEC   # older ones dropped
+    for k in range(rtp.RECENT_MAX + 50):                  # a fast stream is capped by packet count
+        hub.keep(8, 120, be(1), now=2000.0)
+    assert len(hub.recent_pkts[8]) == rtp.RECENT_MAX
+    hub.pt_channels[121] = 2
+    hub.keep(7, 121, be(5), now=1009.5)                   # stereo packets aren't replayed (mono header)
+    assert len(hub.recent(7, since=1009.2)) == 0
+
+
+# ---- region setting (rxapp/region.py) ------------------------------------------------------------------------

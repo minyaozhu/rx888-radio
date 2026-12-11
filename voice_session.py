@@ -1166,6 +1166,7 @@ class Session:
                   "channels": {f"{f:.0f}": c["ssrc"] for f, c in mine.items() if here and self.lo <= f <= self.hi},
                   "known": sorted(f"{f:.0f}" for f in mine),
                   "keyed": {f"{f:.0f}": round(self.peak.get(f, 0), 1) for f in self.keyed_since if f in mine},
+                  "keyed_t0": {f"{f:.0f}": round(t0, 2) for f, t0 in self.keyed_since.items() if f in mine},
                   "spurs": [f"{f:.0f}" for f in sorted(self.spurs)], "end": self.end}
             if service == "aprs":
                 st["aprs"] = {"running": bool(self.aprs.running), "error": self.aprs.error,

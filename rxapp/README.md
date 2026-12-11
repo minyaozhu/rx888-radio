@@ -207,6 +207,12 @@ earn their place after a couple of transmissions), the most talkative goes first
 channel playing counts as that channel, and a channel that usually has words (≥ 0.7) cuts in on one that rarely
 does (< 0.5). It stays on the channel playing for 4 s after it goes quiet, so a unit's reply comes through, and
 moves only to a channel keyed for 0.8 s. Maritime has the 3 s hang and 0.8 s minimum. (Airband keeps its quicker 0.8 s hand-off.)
+By the time it moves, the first 1–2 s of the transmission has gone (the 0.8 s wait plus the status reaching the
+page), which cut off short calls: so it asks for the audio from the key-up (`/ws/audio/{ssrc}?since=`, from the
+session's `keyed_t0` minus 0.4 s). rxapp keeps every channel's last 6 s of RTP packets (`rtp.RtpHub.recent`,
+at most 400 per channel) and sends those first, then the live audio; the page plays it that far behind real time
+and catches up when the channel goes quiet.
+
 
 - **What's in reach.** Most Bay Area city police use trunked digital systems on UHF/700/800 MHz, many
   encrypted, and the antenna is weak there anyway. In the clear and in reach: **CHP's low band** (39–46 MHz,

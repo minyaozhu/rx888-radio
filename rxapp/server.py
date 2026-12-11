@@ -1734,14 +1734,23 @@ async def p25_live():
 
 
 @app.websocket("/ws/audio/{ssrc}")
-async def ws_audio(ws: WebSocket, ssrc: int):
+async def ws_audio(ws: WebSocket, ssrc: int, since: Optional[float] = None):
     """Binary frames: u32 header (LE) + int16 LE PCM. Header: sample rate, with the top bit set when the
-    PCM is stereo (L, R interleaved)."""
+    PCM is stereo (L, R interleaved). since (epoch s, at most rtp.RECENT_SEC back): first the channel's audio
+    from then on, which the hub kept, so a page switching to a channel that just keyed up hears it from the start."""
     await ws.accept()
     if ssrc not in S.radio.channels:
         await ws.close(code=4404)
         return
-    q: asyncio.Queue = asyncio.Queue(maxsize=50)
+    q: asyncio.Queue = asyncio.Queue(maxsize=50 + 400)
+    if since:
+        ch = S.radio.channels.get(ssrc)
+        hdr = np.array([ch.sample_rate if ch else 12000], "<u4").tobytes()
+        for pcm in S.rtp.recent(ssrc, max(float(since), time.time() - 6.0)):
+            try:
+                q.put_nowait(hdr + pcm)           # before subscribing, in the same loop turn: no gap, no repeat
+            except asyncio.QueueFull:
+                break
 
     def on_pcm(pcm, ts, seq):
         ch = S.radio.channels.get(ssrc)

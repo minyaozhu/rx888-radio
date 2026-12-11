@@ -10,18 +10,26 @@ on its own, block by block, as it finds or loses the 19 kHz pilot, and gives eac
 (dynamically numbered) RTP payload type. The hub learns each payload type's channel count from the
 timestamp step (frames per packet) against the payload size, and `channels(ssrc)` says what the packet
 being handed out carries.
+
+Every SSRC's last RECENT_SEC of packets is kept (raw, cheap to keep), so a page that switches to a channel
+when it keys up can start from the beginning of the transmission (`recent()`), not from the moment it
+switched: by then the first second or two has gone.
 """
 
 import asyncio
 import logging
 import socket
 import struct
-from collections import defaultdict
+import time
+from collections import defaultdict, deque
 from typing import Callable, Dict, List, Optional
 
 import numpy as np
 
 log = logging.getLogger(__name__)
+
+RECENT_SEC = 6.0
+RECENT_MAX = 400                 # packets per SSRC (6 s of 12-24 kHz audio; caps a wideband IQ stream)
 
 # Called with (pcm_le_int16_bytes, rtp_timestamp, sequence)
 Subscriber = Callable[[bytes, int, int], None]
@@ -39,14 +47,15 @@ class _Protocol(asyncio.DatagramProtocol):
         pt = data[1] & 0x7F
         subs = self.hub.subs.get(ssrc)
         self.hub.packets[ssrc] += 1
-        if not subs:
-            self.hub.last[ssrc] = None
-            return
         hdr = 12 + 4 * cc
         if data[0] & 0x10:  # header extension
             if len(data) < hdr + 4:
                 return
             hdr += 4 + 4 * struct.unpack("!H", data[hdr + 2:hdr + 4])[0]
+        self.hub.keep(ssrc, pt, data[hdr:])
+        if not subs:
+            self.hub.last[ssrc] = None
+            return
         pcm = np.frombuffer(data[hdr:], ">i2").astype("<i2").tobytes()
         self.hub.learn(ssrc, pt, seq, ts, len(pcm) // 2)
         for cb in list(subs):
@@ -67,6 +76,19 @@ class RtpHub:
         self.last: Dict[int, Optional[tuple]] = {}   # ssrc -> (seq, ts, pt) of the last packet
         self.current: Dict[int, int] = {}            # ssrc -> channels of the packet being handed out
         self.stereo_packets: Dict[int, int] = defaultdict(int)
+        self.recent_pkts: Dict[int, deque] = defaultdict(deque)   # ssrc -> (arrival time, pt, payload), RECENT_SEC
+
+    def keep(self, ssrc: int, pt: int, payload: bytes, now: Optional[float] = None):
+        now = time.time() if now is None else now
+        q = self.recent_pkts[ssrc]
+        q.append((now, pt, payload))
+        while q and (now - q[0][0] > RECENT_SEC or len(q) > RECENT_MAX):
+            q.popleft()
+
+    def recent(self, ssrc: int, since: float) -> List[bytes]:
+        """The kept mono packets of ssrc received at or after `since` (epoch s), as little-endian int16 PCM."""
+        return [np.frombuffer(p, ">i2").astype("<i2").tobytes() for t, pt, p in self.recent_pkts.get(ssrc, ())
+                if t >= since and self.pt_channels.get(pt, 1) == 1]
 
     def learn(self, ssrc: int, pt: int, seq: int, ts: int, samples: int):
         prev = self.last.get(ssrc)
