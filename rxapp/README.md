@@ -409,6 +409,13 @@ the session stops dsd-fme. Recordings are deleted after 7 days like the public-s
 published. `/api/p25`, `/api/p25/trunk`, `/api/p25/calls`, `/api/p25/clip/{session}/{name}`; page
 `p25.html` (talkgroups in the last hour, recorded calls with "play new calls", grants).
 
+What you hear is softened (`rxapp/p25live.py` `Smoother`, `Concealer`), live and recorded calls alike. dsd-fme
+drives every call to nearly full scale (speech about −18 dBFS, peaks −0.8 dBFS: 9 dB louder than the airband) and
+its vocoder is bright and harsh. So the audio is taken down 8 dB (speech about −26 dBFS, like the other tabs) and
+gently low-passed (2nd order at 2.8 kHz: −1 dB at 2.5 kHz, −5 dB at 3 kHz, −13 dB at 3.4 kHz). Frames the decoder
+dropped are filled with the last frame fading out smoothly, and sound after a hole fades in over 5 ms, so neither
+clicks. The clip endpoint serves the softened version (mono); the WAV files Whisper reads stay as dsd-fme wrote them.
+
 **Situation summary** (`rxapp/summary.py`, `rxapp/geo.py`): a button on the P25 tab (last 30 min / 1 h / 3 h /
 whole session) has a local model in LM Studio (Qwen4 35B A3B, on 127.0.0.1:1234, loaded on demand and unloaded
 after 15 min idle; if LM Studio already has it loaded with a 32k context that copy is used, and a copy with less

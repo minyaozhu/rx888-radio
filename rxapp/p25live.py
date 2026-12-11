@@ -93,33 +93,90 @@ class Follower:
 
 class Concealer:
     """Short holes in the decoded voice (dsd-fme writes exact zeros for a voice frame it couldn't decode: about 3
-    per 10 s of speech here, mostly 20-40 ms) are filled by repeating the last good 20 ms frame, fading, for up to
-    MAX_FRAMES; a longer silence is left alone (a real pause or the end of the call)."""
+    per 10 s of speech here, mostly 20-40 ms) are filled by repeating the last good 20 ms frame, fading smoothly
+    (a ramp, not steps) to nothing over MAX_FRAMES; a longer silence is left alone (a real pause or the end of the
+    call). Sound coming back after a hole fades in over RAMP samples, so it doesn't start with a click."""
     FRAME = 160                          # 20 ms at 8 kHz: one voice frame
     MAX_FRAMES = 3
-    FADE = (0.7, 0.45, 0.25)
+    RAMP = 40                            # 5 ms
 
     def __init__(self):
         self.last = None                 # the last frame with sound
         self.run = 0                     # silent frames in a row since it
+        self.after_hole = False          # the next sound follows silence: fade it in
         self.tail = np.zeros(0, np.int16)
 
     def process(self, a: np.ndarray) -> np.ndarray:
         x = np.concatenate([self.tail, a]) if len(self.tail) else a
         n = len(x) // self.FRAME * self.FRAME
         self.tail = x[n:].copy()
-        out = x[:n].copy()
-        for i in range(0, n, self.FRAME):
-            f = out[i:i + self.FRAME]
+        out = x[:n].astype(np.float64)
+        F, N = self.FRAME, self.MAX_FRAMES
+        for i in range(0, n, F):
+            f = out[i:i + F]
             if f.any():
-                self.last, self.run = f.copy(), 0
+                if self.after_hole:
+                    f[:self.RAMP] *= np.linspace(0, 1, self.RAMP, endpoint=False)
+                self.last, self.run, self.after_hole = x[i:i + F].astype(np.float64), 0, False
                 continue
             self.run += 1
-            if self.last is not None and self.run <= self.MAX_FRAMES:
-                out[i:i + self.FRAME] = (self.last * self.FADE[self.run - 1]).astype(np.int16)
-            elif self.run > self.MAX_FRAMES:
+            self.after_hole = True
+            if self.last is not None and self.run <= N:
+                # gain falls linearly across the concealed frames: 1 -> 0 over N frames
+                g = np.linspace(1 - (self.run - 1) / N, 1 - self.run / N, F, endpoint=False)
+                out[i:i + F] = self.last * g
+            elif self.run > N:
                 self.last = None
-        return out
+        return np.clip(np.round(out), -32768, 32767).astype(np.int16)
+
+
+class Smoother:
+    """P25 voice made easier to listen to: dsd-fme drives every call to nearly full scale (peaks -0.8 dBFS, speech
+    about -18 dBFS: 9 dB louder than the airband) and its vocoder is bright and harsh near the top. This takes
+    GAIN_DB off and rolls the top off gently (2nd-order low-pass at CUTOFF_HZ). Keeps its filter state between
+    pieces, so one per stream."""
+    GAIN_DB = -8.0
+    CUTOFF_HZ = 2800
+
+    def __init__(self, rate: int = RATE):
+        from scipy.signal import butter, sosfilt_zi
+        self.sos = butter(2, self.CUTOFF_HZ, "low", fs=rate, output="sos")
+        self.zi = sosfilt_zi(self.sos) * 0.0
+        self.g = 10 ** (self.GAIN_DB / 20)
+
+    def process(self, a: np.ndarray) -> np.ndarray:
+        from scipy.signal import sosfilt
+        if not len(a):
+            return a.astype(np.int16)
+        y, self.zi = sosfilt(self.sos, a.astype(np.float64) * self.g, zi=self.zi)
+        return np.clip(np.round(y), -32768, 32767).astype(np.int16)
+
+
+def soften_wav(data: bytes) -> bytes:
+    """A recorded call (dsd-fme's WAV) treated like the live audio: holes concealed, quieter, top rolled off.
+    Mono s16 out at the file's rate (stereo files: the sides averaged)."""
+    import io
+    import wave
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            rate, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+    except (wave.Error, EOFError):           # not a WAV this can read: served as it is
+        return data
+    if width != 2 or ch not in (1, 2):
+        return data
+    a = np.frombuffer(raw, "<i2")
+    if ch == 2:
+        a = a.reshape(-1, 2).mean(axis=1).astype(np.int16)
+    c = Concealer()
+    x = c.process(a)
+    x = np.concatenate([x, c.tail]) if len(c.tail) else x
+    y = Smoother(rate).process(x)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(y.astype("<i2").tobytes())
+    return out.getvalue()
 
 
 class P25Live:
@@ -187,7 +244,7 @@ class P25Live:
     async def serve(self, ws, tg: Optional[int]):
         """Stream to one WebSocket until it closes."""
         q: asyncio.Queue = asyncio.Queue()
-        f, pc = Follower(tg, self.slots), Concealer()
+        f, pc, sm = Follower(tg, self.slots), Concealer(), Smoother()
         self.subs.add(q)
         head = RATE.to_bytes(4, "little")
         try:
@@ -195,7 +252,7 @@ class P25Live:
                 k, a = await q.get()
                 out = f.pick(k, a, time.time())
                 if out is not None:
-                    out = pc.process(out.astype(np.int16))
+                    out = sm.process(pc.process(out.astype(np.int16)))
                     if len(out):
                         await ws.send_bytes(head + out.astype("<i2").tobytes())
         finally:

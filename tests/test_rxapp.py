@@ -1704,6 +1704,34 @@ def test_p25_live_fills_short_holes_and_keeps_real_silence():
     assert len(odd) == 0 and len(c.process(np.zeros(60, np.int16))) == 160
 
 
+def test_p25_voice_is_made_quieter_and_less_harsh_live_and_in_clips():
+    import io, wave
+    from rxapp.p25live import Concealer, Smoother, soften_wav
+    t = np.arange(8000) / 8000
+    low, high = np.sin(2 * np.pi * 500 * t) * 20000, np.sin(2 * np.pi * 3800 * t) * 20000
+    sm = Smoother()
+    lo = np.concatenate([sm.process(x) for x in np.split(low.astype(np.int16), 50)])     # in pieces: state kept
+    hi = Smoother().process(high.astype(np.int16))
+    rms = lambda x: float(np.sqrt(np.mean(x[2000:].astype(float) ** 2)))
+    assert abs(20 * np.log10(rms(lo) / rms(low)) - Smoother.GAIN_DB) < 1.0                 # voice: just quieter
+    assert 20 * np.log10(rms(hi) / rms(high)) < Smoother.GAIN_DB - 4                       # treble: rolled off
+    # a hole fades out smoothly and the sound after it fades in, rather than stepping
+    c = Concealer()
+    tone = (np.ones(160) * 10000).astype(np.int16)
+    out = np.concatenate([c.process(x) for x in (tone, np.zeros(160 * 4, np.int16), tone)]).astype(float)
+    assert np.all(np.abs(np.diff(out[160:640])) < 200) and not out[640:800].any() and out[800] == 0 and out[839] > 9000
+    # a recorded call: mono, quieter
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(np.repeat(low.astype(np.int16), 2).astype("<i2").tobytes())
+    with wave.open(io.BytesIO(soften_wav(buf.getvalue()))) as w:
+        assert w.getnchannels() == 1 and w.getnframes() == 8000
+        y = np.frombuffer(w.readframes(8000), "<i2")
+    assert rms(y) < rms(low) * 0.5
+    assert soften_wav(b"not a wav") == b"not a wav"
+
+
 def _stereo(left, right, n=320):
     a = np.zeros((n, 2), np.int16)
     a[:, 0] = left

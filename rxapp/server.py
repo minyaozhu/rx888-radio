@@ -41,7 +41,7 @@ from .spectrum import Spectrum
 from .sstvmon import SstvMonitor
 from . import tv as tvmod
 from .ssbvoice import SsbTranscriber
-from .p25live import P25Live
+from .p25live import P25Live, soften_wav
 from .store import Store
 from .supervisor import Supervisor
 
@@ -840,7 +840,10 @@ async def p25_clip(session: str, name: str):
     path = _session_dir(P25_DIR, session) / "calls" / Path(name).name
     if path.suffix != ".wav" or not path.exists():
         raise HTTPException(404, "no such clip")
-    return FileResponse(path, media_type="audio/wav")
+    # softened like the live audio (rxapp/p25live.py: quieter, top rolled off, holes concealed); the file itself,
+    # which Whisper reads, stays as dsd-fme wrote it
+    data = await asyncio.to_thread(lambda: soften_wav(path.read_bytes()))
+    return Response(data, media_type="audio/wav")
 
 
 _INCIDENTS: Dict[tuple, list] = {}
