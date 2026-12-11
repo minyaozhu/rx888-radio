@@ -460,7 +460,12 @@ stream; the page's view is untouched):
 - **Capture.** A transmission is an AM carrier on the 25 kHz grid rising 12 dB over the window's median
   floor; it ends 0.7 s after the carrier goes. Only the strongest channel in a cluster counts (a strong carrier
   spills into its neighbours), a cluster lit across 3+ channels with no clear peak is a wide non-voice signal
-  and is ignored, and a carrier that never goes away is a spur. Each channel that keys up gets an rxapp channel
+  and is ignored, and a carrier that never goes away is a spur. A carrier that comes and goes without voice
+  (a local stuck transmitter) is left out with the **Ignore … MHz** button under the selected transmission
+  (the ignored ones are listed below it; × hears one again). rxapp keeps the list in
+  `rxapp_data/voice_ignore.json` (`GET`/`POST /api/voice/ignore {"freq_hz", "ignore"}`) and the session picks a
+  change up within a second: the channel is closed and a transmission in progress dropped. `--ignore MHz,...`
+  ignores frequencies from the command line (not undone by the button). Each channel that keys up gets an rxapp channel
   of kind `air` (the page can listen to it but not retune it); its audio is cut by the carrier timing.
 - **Transcription.** On-device Whisper (mlx-whisper, large-v3-turbo) on DC-removed, 250–3200 Hz band-passed,
   normalised audio (fed the raw AM, Whisper called almost everything "no speech"). Two readings per

@@ -473,6 +473,7 @@ function select(r, moveTime) {
   $('dMeta').style.whiteSpace = 'pre-line';
   $('clip').disabled = false;
   $('clip').textContent = clips.playing && clips.playing.i === r.i ? 'Stop' : 'Play clip';
+  if (IGN) drawIgnored();
   document.querySelectorAll('#log li').forEach((li) => li.classList.toggle('sel', +li.dataset.i === r.i));
   render();
 }
@@ -491,6 +492,36 @@ $('log').addEventListener('click', (e) => {
 });
 $('playOn').addEventListener('change', (e) => { clips.playOn = e.target.checked; });
 $('clip').addEventListener('click', () => { if (S.sel) clips.toggle(S.sel); });
+
+// ------------------------------------------------------------------ ignored frequencies (voice_session.py skips them)
+var IGN = {hz: new Set()};          // var: select() may run before this line
+const ignKey = (hz) => Math.round(hz);
+function drawIgnored() {
+  const list = [...IGN.hz].sort((a, b) => a - b);
+  $('ignored').innerHTML = list.length
+    ? 'Ignored: ' + list.map((h) => `<button type="button" class="clipbtn unign" data-hz="${h}" title="Hear ${mhz(h)} MHz again">${mhz(h)} MHz ×</button>`).join(' ')
+    : '';
+  const r = S.sel, on = r && IGN.hz.has(ignKey(r.freq_hz));
+  $('ignoreF').disabled = !r;
+  $('ignoreF').textContent = r ? (on ? `Hear ${mhz(r.freq_hz)} MHz again` : `Ignore ${mhz(r.freq_hz)} MHz`) : 'Ignore this frequency';
+}
+async function setIgnored(hz, ignore) {
+  const r = await fetch('/api/voice/ignore', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                              body: JSON.stringify({freq_hz: hz, ignore})});
+  if (!r.ok) { alert(`Couldn't change it: ${r.statusText}`); return; }
+  IGN.hz = new Set((await r.json()).hz.map(ignKey)); drawIgnored();
+}
+async function pollIgnored() {
+  try { IGN.hz = new Set((await api('/api/voice/ignore')).hz.map(ignKey)); drawIgnored(); } catch (e) { /* rxapp restarting */ }
+}
+$('ignoreF').addEventListener('click', () => {
+  const r = S.sel; if (!r) return;
+  const on = IGN.hz.has(ignKey(r.freq_hz));
+  if (!on && !confirm(`Ignore ${mhz(r.freq_hz)} MHz? Nothing on it will be recorded or transcribed until you turn it back on.`)) return;
+  setIgnored(r.freq_hz, !on);
+});
+$('ignored').addEventListener('click', (e) => { const b = e.target.closest('.unign'); if (b) setIgnored(+b.dataset.hz, false); });
+pollIgnored(); setInterval(pollIgnored, 15000);
 
 function render() {
   if (S.follow && S.live) S.cursor = Date.now() / 1000;

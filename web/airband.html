@@ -185,7 +185,9 @@ button.on{background:var(--magenta)}
       <p class="raw" id="dRaw">Waiting for the first transmission…</p>
       <p class="atc" id="dAtc"></p>
       <p class="meta" id="dMeta"></p>
-      <div><button id="clip" class="clipbtn" type="button" disabled>Play clip</button></div>
+      <div><button id="clip" class="clipbtn" type="button" disabled>Play clip</button>
+        <button id="ignoreF" class="clipbtn" type="button" disabled title="Stop recording and transcribing this frequency (e.g. a carrier that keys up with no voice)">Ignore this frequency</button></div>
+      <p class="meta" id="ignored"></p>
       <h2 style="margin-top:6px">Arrival line</h2>
       <ul class="flights" id="flightList"></ul>
     </div>
@@ -216,7 +218,7 @@ button.on{background:var(--magenta)}
 <script src="audiofocus.js?v=2"></script>
 <script src="clips.js?v=2"></script>
 <script src="statsreset.js?v=2" data-page="airband"></script>
-<script src="airband.js?v=25"></script>
+<script src="airband.js?v=26"></script>
 <script src="focus.js?v=2" data-focus="air" data-what="the airband (approach and tower windows)"></script>
 <script src="spectheme.js?v=3"></script>
 <script src="minispec.js?v=13"></script>

@@ -528,6 +528,50 @@ def test_fm_signal_on_fine_grid_is_one_channel(monkeypatch):
     assert s.keyed_since[42.5e6] == 1000.0   # and the transmission starts at the first frame
 
 
+def test_ignored_frequency_never_gets_a_channel(monkeypatch):
+    s = vs.Session.__new__(vs.Session)
+    s.spurs, s.channels, s.lo, s.hi = vs.ignored_set([120.0 * 1e6]), {}, 118e6, 124.7e6
+    assert s.spurs == {120000000.0}
+    monkeypatch.setattr(vs, "call", lambda *a, **k: (_ for _ in ()).throw(AssertionError("opened")))
+    s.ensure_channel(120000000.0)                         # returns before asking rxapp for a channel
+    assert s.channels == {}
+
+
+def test_ignore_button_round_trip(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from rxapp import server
+    monkeypatch.setattr(server, "IGNORE_FILE", tmp_path / "voice_ignore.json")
+    monkeypatch.setattr(server.S, "store", type("Store", (), {"event": lambda self, *a, **k: None})(), raising=False)
+    c = TestClient(server.app, client=("127.0.0.1", 50000))
+    assert c.get("/api/voice/ignore").json() == {"hz": []}
+    assert c.post("/api/voice/ignore", json={"freq_hz": 120000000.4}).json() == {"hz": [120000000.0]}
+    assert c.post("/api/voice/ignore", json={"freq_hz": 118.6e6}).json()["hz"] == [118600000.0, 120000000.0]
+    assert c.post("/api/voice/ignore", json={"freq_hz": 118.6e6, "ignore": False}).json()["hz"] == [120000000.0]
+    assert c.post("/api/voice/ignore", json={"freq_hz": 5}).status_code == 400
+
+
+def test_session_drops_a_frequency_ignored_from_the_page(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(vs, "IGNORE_FILE", tmp_path / "voice_ignore.json")
+    deleted = []
+    monkeypatch.setattr(vs, "call", lambda method, path, *a, **k: deleted.append((method, path)))
+    s = vs.Session.__new__(vs.Session)
+    s.cli_ignored = vs.ignored_set([121.5e6])
+    s.spurs, s.ignored, s.ignore_checked = set(s.cli_ignored), set(), 0.0
+    s.channels = {120e6: {"ssrc": 77}, 118.6e6: {"ssrc": 78}}
+    s.keyed_since, s.peak, s.pending = {120e6: 99.0}, {120e6: 28.0}, {}
+    s.history = __import__("collections").defaultdict(__import__("collections").deque)
+    (tmp_path / "voice_ignore.json").write_text(json.dumps({"hz": [120e6, 121.5e6]}))
+    s.read_ignored(1000.0)
+    assert 120e6 in s.spurs and 120e6 not in s.channels and 120e6 not in s.keyed_since   # in-progress tx dropped
+    assert deleted == [("DELETE", "/channels/77")] and 118.6e6 in s.channels
+    (tmp_path / "voice_ignore.json").write_text(json.dumps({"hz": []}))
+    s.read_ignored(1000.5)
+    assert 120e6 in s.spurs                               # checked once a second
+    s.read_ignored(1001.5)
+    assert 120e6 not in s.spurs and 121.5e6 in s.spurs   # back on; --ignore ones stay ignored
+
+
 def test_busy_channel_is_not_mistaken_for_a_spur(monkeypatch):
     """A channel keyed 60% of the time for over a minute is busy, not a spur (which is keyed ~100%)."""
     s = vs.Session.__new__(vs.Session)

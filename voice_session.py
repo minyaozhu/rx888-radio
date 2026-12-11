@@ -12,7 +12,7 @@ CHP's 39-46 MHz low band is there). The session visits the windows in turn and, 
   * cuts out each transmission by its carrier, saves it as a WAV, and transcribes it on-device with
     Whisper (mlx-whisper, large-v3-turbo). Public-safety transmissions that look digital (P25, DMR) are
     logged but not transcribed;
-  * drops channels whose carrier never goes away (receiver spurs, not voice).
+  * drops channels whose carrier never goes away (receiver spurs, not voice), and never opens --ignore ones.
 
 Output per service: rxapp_data/airband/<stamp>/ and rxapp_data/safety/<stamp>/ (one WAV per transmission,
 transmissions.jsonl, status.json for the live pages). Public-safety recordings and transcripts are deleted
@@ -755,7 +755,7 @@ class AdsbHopper:
 
 # ---- the session -------------------------------------------------------------------------
 class Session:
-    def __init__(self, windows: List[Window], minutes, stamp, dwell_sec=300.0, preload=(), adsb_plan=(),
+    def __init__(self, windows: List[Window], minutes, stamp, dwell_sec=300.0, preload=(), adsb_plan=(), ignore=(),
                  service_dwell=None):
         self.windows = windows
         self.minutes, self.dwell = minutes, dwell_sec
@@ -770,7 +770,9 @@ class Session:
         self.window_since = time.time()
         self.settle_until = 0.0
         self.channels = {}            # freq -> {"ssrc", "rate", "profile", "band"}
-        self.spurs = set()
+        self.cli_ignored = ignored_set(ignore)   # --ignore: never opened, like a spur
+        self.spurs = set(self.cli_ignored)
+        self.ignored, self.ignore_checked = set(), 0.0   # the pages' ignore list (read_ignored)
         self.keyed_since = {}         # freq -> start time of the current transmission
         self.last_keyed = {}
         self.peak = {}
@@ -950,6 +952,36 @@ class Session:
         if was == "pause" or not self.allowed(self.win):
             nxt = next((i for i in range(len(self.windows)) if self.allowed(self.windows[(self.w + i) % len(self.windows)])), 0)
             self.set_window((self.w + nxt) % len(self.windows))   # now, not at the next quiet moment
+
+    def read_ignored(self, now):
+        """rxapp's ignore list (voice_ignore.json, the pages' "Ignore this frequency" button); checked once a
+        second. A newly ignored frequency loses its channel and any transmission in progress (not saved); one
+        taken off the list can be heard again (unless --ignore names it)."""
+        if now - getattr(self, "ignore_checked", 0.0) < 1.0:
+            return
+        self.ignore_checked = now
+        try:
+            hz = ignored_set(json.loads(IGNORE_FILE.read_text()).get("hz", []))
+        except (OSError, ValueError, TypeError, AttributeError):
+            hz = set()
+        was = getattr(self, "ignored", set())
+        if hz == was:
+            return
+        self.ignored = hz
+        for f in hz - was:
+            self.keyed_since.pop(f, None)
+            self.peak.pop(f, None)
+            self.pending.pop(f, None)
+            self.history.pop(f, None)
+            self.spurs.add(f)
+            ch = self.channels.pop(f, None)
+            if ch:
+                call("DELETE", f"/channels/{ch['ssrc']}")
+            log.info("%.4f MHz ignored (from the page)", f / 1e6)
+        for f in was - hz:
+            if f not in getattr(self, "cli_ignored", set()):
+                self.spurs.discard(f)
+                log.info("%.4f MHz no longer ignored", f / 1e6)
 
     def dwell_of(self, w: Window) -> float:
         """Seconds on window w before moving on: its service's own dwell (--service-dwell), else --dwell."""
@@ -1185,6 +1217,7 @@ class Session:
             if pw and t >= pw[1]:
                 self.set_window(pw[0])
             self.read_focus(t)
+            self.read_ignored(t)
             self.heal(t)
             self.maybe_switch(t)
             self.maybe_adsb(time.time())
@@ -1348,6 +1381,14 @@ def plan_points(text: str):
     return sorted(pts)
 
 
+IGNORE_FILE = CONFIG.data_dir / "voice_ignore.json"   # written by rxapp (POST /api/voice/ignore)
+
+
+def ignored_set(hz) -> set:
+    """--ignore frequencies (Hz) as the spur set's keys: whole Hz, as the channel grid has them."""
+    return {float(round(f)) for f in hz}
+
+
 def parse_service_dwell(spec: str) -> Dict[str, float]:
     """"air=60,safety=300" -> {"air": 60.0, "safety": 300.0}."""
     out = {}
@@ -1368,6 +1409,7 @@ def main():
                     help="per-service dwell overriding --dwell, SERVICE=SECONDS,... (e.g. air=60)")
     ap.add_argument("--minutes", type=float, default=0, help="0 (default): until stopped (Ctrl-C / SIGTERM)")
     ap.add_argument("--preload", default="", help="comma-separated MHz to open channels on as soon as they're in view")
+    ap.add_argument("--ignore", default="", help="comma-separated MHz never to open (e.g. a local carrier with no voice)")
     ap.add_argument("--retranscribe", type=Path, help="transcribe this session directory's WAVs again")
     ap.add_argument("--clean-noise", type=Path, help="clear the text of this session directory's non-speech transmissions")
     ap.add_argument("--adsb-plan", default=ADSB_PLAN,
@@ -1384,7 +1426,7 @@ def main():
     windows = parse_windows(args.windows) or [Window("window", "vhf", args.center, AIR)]
     stamp = time.strftime("%Y%m%d-%H%M%S")
     s = Session(windows, args.minutes, stamp, args.dwell, [float(x) * 1e6 for x in args.preload.split(",") if x.strip()],
-                adsb_plan=plan_points(args.adsb_plan), service_dwell=parse_service_dwell(args.service_dwell))
+                adsb_plan=plan_points(args.adsb_plan), ignore=[float(x) * 1e6 for x in args.ignore.split(",") if x.strip()], service_dwell=parse_service_dwell(args.service_dwell))
     first = next(iter(s.outs.values()))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
                         handlers=[logging.StreamHandler(), logging.FileHandler(first / "session.log")])

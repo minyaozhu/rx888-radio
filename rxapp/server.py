@@ -915,6 +915,43 @@ async def set_focus(body: Focus):
     return await get_focus()
 
 
+# ---------------------------------------------------------------- ignored frequencies (voice_session.py reads this)
+IGNORE_FILE = CONFIG.data_dir / "voice_ignore.json"
+
+
+class IgnoreFreq(BaseModel):
+    freq_hz: float
+    ignore: bool = True
+
+
+def _ignored():
+    try:
+        return sorted({float(round(f)) for f in json.loads(IGNORE_FILE.read_text()).get("hz", [])})
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+@app.get("/api/voice/ignore")
+async def get_ignored():
+    return {"hz": _ignored()}
+
+
+@app.post("/api/voice/ignore")
+async def set_ignored(body: IgnoreFreq):
+    """Leave a frequency out of the voice session (no channel, no recording, no transcript), e.g. a local carrier
+    that keys up without voice; ignore=false puts it back. The session picks the change up within a second."""
+    if not 1e6 <= body.freq_hz <= 2e9:
+        raise HTTPException(400, "freq_hz: 1 MHz to 2 GHz")
+    hz = set(_ignored())
+    (hz.add if body.ignore else hz.discard)(float(round(body.freq_hz)))
+    IGNORE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = IGNORE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"hz": sorted(hz)}))
+    tmp.replace(IGNORE_FILE)
+    S.store.event("voice_ignore", freq_hz=body.freq_hz, ignore=body.ignore)
+    return {"hz": sorted(hz)}
+
+
 # ---------------------------------------------------------------- controller key bindings (web/controller.js)
 CONTROLLER_FILE = CONFIG.data_dir / "controller.json"
 
