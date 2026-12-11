@@ -23,6 +23,36 @@ nine copies once drove the receiver at the same time.
 Only one program can use the RX-888, so stop rxapp before using SDR++, ka9q-web's radiod session
 or the SoapySDDC scripts.
 
+### Region
+
+rxapp started as a San Francisco Bay Area receiver. The frequencies that depend on where you are follow a
+**region** setting (`rxapp/region.py`): `us` (the default) or `iaru1` (Europe, Africa, Middle East). Set it in
+`rxapp_data/settings.json` (`"region": "iaru1"`), with `RXAPP_REGION=iaru1` (wins over the file), or
+`POST /api/region {"region": "iaru1"}`. It is read when rxapp and `voice_session.py` start, so restart both after
+a change; `GET /api/region` says what is in use and what the next start will pick (`next`, `restart`).
+
+| | `us` | `iaru1` |
+|---|---|---|
+| APRS | 144.390 MHz | 144.800 MHz |
+| 2 m / 70 cm (Listen presets; the 2 m band scan) | 144–148 / 420–450 MHz | 144–146 / 430–440 MHz |
+| Personal radio (Listen preset) | FRS / GMRS 462–468 MHz | PMR446 446.0–446.2 MHz |
+| Weather radio | NOAA 162.400–162.550 (marine window, `wx` scan) | none |
+| Airband channel raster | 25 kHz | 8.33 kHz (25 kHz channels are on it too) |
+| AM broadcast | 530–1700 kHz, 10 kHz | 531–1602 kHz, 9 kHz |
+| FM broadcast | 88.1–107.9 MHz, 200 kHz | 87.5–108.0 MHz, 100 kHz |
+| Amateur phone segments (SSB scan, click-to-tune sideband) | US band plan | IARU Region 1 band plan (80 m to 3.8, 40 m 7.053–7.2 MHz) |
+| 60 m | the five US channels (SSB list) | 5351.5–5366.5 kHz (WRC-15), searched as a band on the SSB page; WSPR dial 5.3647 MHz |
+| SSTV calling | 80 m 3.845, 40 m 7.171 MHz | 80 m 3.735, 40 m 7.165 MHz |
+| TV | ATSC 1.0 | not available: DVB-T / DVB-T2 isn't decoded (the TV page says so) |
+
+Pages get these from `/api/region.js` (sets `window.REGION` before their own scripts run). The maps (APRS,
+airband, public safety, maritime, P25 summary) and the ADS-B position reference and adsb.fi circle follow the
+receiver's locator (the *Home* field on the FT8 page, settings.json `qth`): each keeps its Bay Area view while
+that is within 250 km of the locator, and otherwise opens on the locator. What is specific to the Bay (the airband
+page's airports and sectors, the public-safety and P25 systems, the broadcast station list, the Whisper prompts)
+isn't regional and stays as it is: elsewhere those pages still find and record what keys up, but their names and
+places are the Bay's. 8.33 kHz channels are shown by frequency (118.0083), not by their channel name (118.010).
+
 ## What it does
 
 | | |

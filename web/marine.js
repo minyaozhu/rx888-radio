@@ -35,7 +35,9 @@ const CATS = {cargo: ['#2A7DE1', 'Cargo'], tanker: ['#C0392B', 'Tanker'], passen
   pleasure: ['#E91E63', 'Pleasure / sailing'], special: ['#2C3E50', 'Pilot, SAR, law, military'], other: ['#7F8C8D', 'Other / unknown']};
 $('legend').innerHTML = Object.values(CATS).map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')
   + '<span>· ships not heard for 15 min fade</span>';
-const map = L.map('map', {zoomSnap: 0.25}).setView([37.80, -122.36], 11);
+// opening view: this page's own (the Bay) when the receiver is there, else its locator (window.regionView, /api/region.js)
+const VIEW0 = (window.regionView ? regionView(37.80, -122.36, 11) : {lat: 37.80, lon: -122.36, zoom: 11});
+const map = L.map('map', {zoomSnap: 0.25}).setView([VIEW0.lat, VIEW0.lon], VIEW0.zoom);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 17,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 for (const ms of [200, 800, 2000]) setTimeout(() => map.invalidateSize(), ms);

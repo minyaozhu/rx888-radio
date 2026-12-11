@@ -237,11 +237,14 @@ function md(text) {                          // the little Markdown the model wr
 const SUM = {timer: null, shown: undefined, map: null, layer: null, marks: {}};
 const KIND_LABEL = {fire: 'Fire', medical: 'Medical', police: 'Police', transit: 'Transit', traffic: 'Traffic', other: 'Other'};
 
+// opening view: this page's own (the Bay) when the receiver is there, else its locator (window.regionView, /api/region.js)
+const P25_VIEW = (window.regionView ? regionView(37.33, -121.92, 11) : {lat: 37.33, lon: -121.92, zoom: 11});
+
 // The incidents of the report on an OpenStreetMap map: numbered pins matching the numbers on the report's incident
 // bullets; filled = ongoing or unclear, hollow = resolved, dashed ring = placed only by its street.
 function sumMap() {
   if (SUM.map) return SUM.map;
-  const m = SUM.map = L.map('sumMap', {zoomSnap: 0.25, zoomDelta: 0.5}).setView([37.33, -121.92], 11);
+  const m = SUM.map = L.map('sumMap', {zoomSnap: 0.25, zoomDelta: 0.5}).setView([P25_VIEW.lat, P25_VIEW.lon], P25_VIEW.zoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {      // darkened by CSS in dark mode
     maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(m);
   SUM.layer = L.layerGroup().addTo(m);
@@ -264,7 +267,7 @@ function drawPins(last) {
   setTimeout(() => map.invalidateSize(), 0);
   SUM.layer.clearLayers(); SUM.marks = {};
   if (!last) {
-    map.setView([37.33, -121.92], 11);
+    map.setView([P25_VIEW.lat, P25_VIEW.lon], P25_VIEW.zoom);
     $('pinLegend').innerHTML = '';
     $('pinNote').textContent = 'No summary yet: Summarize puts its incidents on the map.';
     return;

@@ -74,9 +74,10 @@
   const dur = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; };
   function render() {
     const on = !['off', 'error'].includes(st.state) && st.state !== 'scanning';
-    $('watch').disabled = scanning || st.state === 'scanning' || (st.missing || []).length > 0;
+    const noTv = !!(window.REGION && !REGION.tv);
+    $('watch').disabled = noTv || scanning || st.state === 'scanning' || (st.missing || []).length > 0;
     $('stop').disabled = !on;
-    $('scan').disabled = on || scanning || st.state === 'scanning' || (st.missing || []).length > 0;
+    $('scan').disabled = noTv || on || scanning || st.state === 'scanning' || (st.missing || []).length > 0;
     const rec = $('rec');
     rec.disabled = st.state !== 'live';
     rec.classList.toggle('on', !!st.recording);
@@ -84,9 +85,11 @@
     rec.textContent = st.recording ? '■ Stop recording' : '● Record';
     $('rectime').textContent = st.recording ? `REC ${dur(Date.now() / 1000 - st.recording.started)}` : '';
 
+    // Europe and elsewhere (the region setting): over-the-air TV is DVB-T / DVB-T2, which this can't decode
     const miss = st.missing || [];
-    $('missing').hidden = !miss.length;
-    $('missing').textContent = miss.length ? 'Needs: ' + miss.join('; ') : '';
+    $('missing').hidden = !miss.length && !noTv;
+    $('missing').textContent = noTv ? 'This decodes ATSC 1.0 TV (North America, South Korea). DVB-T / DVB-T2, used in your region, isn\'t supported.'
+      : miss.length ? 'Needs: ' + miss.join('; ') : '';
 
     const progs = $('progs');
     progs.replaceChildren(...(st.programs || []).filter((p) => p.kind === 'tv').map((p) => {

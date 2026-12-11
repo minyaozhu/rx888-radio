@@ -20,12 +20,12 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .config import CONFIG, RUNTIME
+from .region import REGION
 
 log = logging.getLogger(__name__)
 
 RATE = 12000
-CHANNELS = [("80m", 3.845e6, "lsb"), ("40m", 7.171e6, "lsb"), ("20m", 14.230e6, "usb"),
-            ("20m-alt", 14.233e6, "usb"), ("15m", 21.340e6, "usb"), ("10m", 28.680e6, "usb")]
+CHANNELS = list(REGION.sstv)          # the region's calling frequencies (rxapp/region.py): 80 m 3.845 / 3.735, ...
 CHECK_EVERY = 5.0          # s between detector runs
 WINDOW = 20.0              # s of audio the detector looks at
 PRE_ROLL = 40.0            # s kept before a trigger (the VIS header comes before the picture)

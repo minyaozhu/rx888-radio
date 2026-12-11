@@ -2817,3 +2817,92 @@ def test_rtp_hub_keeps_recent_audio_to_replay_a_transmission_from_its_start():
 
 
 # ---- region setting (rxapp/region.py) ------------------------------------------------------------------------
+def test_region_comes_from_the_environment_then_the_settings_then_defaults_to_the_us(tmp_path, monkeypatch):
+    from rxapp import region
+    s = tmp_path / "settings.json"
+    monkeypatch.delenv("RXAPP_REGION", raising=False)
+    assert region.load(s).name == "us"                                    # no settings file
+    s.write_text('{"region": "iaru1"}')
+    assert region.load(s).name == "iaru1"
+    s.write_text('{"region": "mars"}')
+    assert region.load(s).name == "us"                                    # unknown: the US
+    monkeypatch.setenv("RXAPP_REGION", "IARU1")
+    s.write_text('{"region": "us"}')
+    assert region.load(s).name == "iaru1"                                 # the environment wins
+
+
+def test_region_values_differ_where_the_band_plans_do():
+    from rxapp.region import IARU1, US
+    assert US.aprs_hz == 144.390e6 and IARU1.aprs_hz == 144.800e6
+    assert US.weather_hz and not IARU1.weather_hz                          # NOAA: US only
+    assert IARU1.personal[2] == "PMR446" and IARU1.personal[:2] == (446.0e6, 446.2e6)
+    assert IARU1.fm == (87.5e6, 108.0e6, 100e3) and IARU1.mw[2] == 9e3
+    assert abs(IARU1.air_grid_hz * 3 - 25e3) < 1e-6                       # 8.33 kHz: every 25 kHz channel on it too
+    assert US.sixty_channels and not US.sixty_segment and IARU1.sixty_segment and not IARU1.sixty_channels
+    assert dict((b, f) for b, f, _ in IARU1.sstv)["80m"] == 3.735e6
+    assert IARU1.tv is None and US.tv == "atsc"
+
+
+def test_maps_and_adsb_stay_on_the_bay_for_a_bay_locator_and_follow_one_elsewhere():
+    from rxapp.region import centre, grid_ll, info, US
+    bay = (37.6, -122.2)
+    assert centre("CM87", bay) == bay and centre("CM87tj", bay) == bay
+    # the San Jose views lie just outside CM87's square (east of -122): still the receiver's own
+    assert centre("CM87", (37.33, -121.92)) == (37.33, -121.92) and centre("CM87", (37.42, -121.98)) == (37.42, -121.98)
+    assert centre("JO91", bay) == grid_ll("JO91") == (51.5, 19.0)      # Poland
+    assert centre("", bay) == bay and centre("ZZ99", bay) == bay        # no valid locator: the default
+    d = info(US, "JO91ab")
+    assert d["local_km"] > 0 and d["home"] == grid_ll("JO91ab")
+
+
+def test_region_iaru1_reaches_every_module_that_uses_it(tmp_path):
+    import subprocess
+    code = """
+import json
+from rxapp.jobs import BANDS
+from rxapp import ssb, sstvmon, wspr
+import voice_session as vs
+ch = ssb.channels(64e6)
+print(json.dumps({
+  "fm": [BANDS["fm"].start_hz, BANDS["fm"].stop_hz, BANDS["fm"].step_hz], "am": BANDS["am"].step_hz,
+  "air": BANDS["air"].step_hz, "two": [BANDS["2m"].start_hz, BANDS["2m"].stop_hz], "wx": "wx" in BANDS,
+  "p40": [BANDS["40m"].start_hz, BANDS["40m"].stop_hz], "sixty": [BANDS["60m-ham"].start_hz, BANDS["60m-ham"].mode],
+  "hams": [h["band"] for h in ch["ham_bands"]],
+  "chan60": [c["freq_hz"] for c in ch["channels"] if 5.3e6 < c["freq_hz"] < 5.41e6],
+  "sstv80": [f for b, f, m in sstvmon.CHANNELS if b == "80m"], "wspr60": dict(wspr.DIALS)["60m"],
+  "aprs": vs.APRS_HZ, "noaa": vs.NOAA_HZ, "airgrid": vs.AIR.grid, "ref": list(vs.ADSB_REF)}))
+"""
+    (tmp_path / "settings.json").write_text('{"qth": "JO91ab"}')
+    env = {**__import__("os").environ, "RXAPP_REGION": "iaru1", "RXAPP_DATA": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent, env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:]
+    d = _json.loads(out.stdout.strip().splitlines()[-1])
+    assert d["fm"] == [87.5e6, 108.0e6, 100e3] and d["am"] == 9e3 and abs(d["air"] - 25e3 / 3) < 1e-6
+    assert d["two"] == [144e6, 146e6] and not d["wx"] and d["p40"] == [7.053e6, 7.2e6]
+    assert d["sixty"] == [5.354e6, "usb"] and "60m-ham" in d["hams"] and d["chan60"] == []
+    assert d["sstv80"] == [3.735e6] and d["wspr60"] == 5.3647e6
+    assert d["aprs"] == 144.8e6 and d["noaa"] == [] and abs(d["airgrid"] - 25e3 / 3) < 1e-6
+    assert abs(d["ref"][0] - 51.0625) < 0.01 and abs(d["ref"][1] - 18.04) < 0.01       # JO91ab, not the Bay
+
+
+def test_region_api_saves_the_choice_for_the_next_start(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from rxapp import server
+    from rxapp.config import Runtime
+    rt = Runtime(tmp_path / "settings.json")
+    monkeypatch.setattr(server, "RUNTIME", rt)
+    monkeypatch.setattr(server.S, "store", SimpleNamespace(event=lambda *a, **k: None), raising=False)
+    monkeypatch.setattr(server, "region_load", lambda: server.REGIONS[rt.region])
+    monkeypatch.delenv("RXAPP_REGION", raising=False)
+    c = TestClient(server.app, client=("127.0.0.1", 50000))
+    now = c.get("/api/region").json()
+    assert now["name"] == server.REGION.name and not now["restart"] and set(now["regions"]) == {"us", "iaru1"}
+    other = "iaru1" if server.REGION.name == "us" else "us"
+    r = c.post("/api/region", json={"region": other}).json()
+    assert r["saved"] == other and r["next"] == other and r["restart"] and r["name"] == server.REGION.name
+    assert _json.loads((tmp_path / "settings.json").read_text())["region"] == other     # kept by Runtime.save()
+    assert c.post("/api/region", json={"region": "mars"}).status_code == 400
+    js = c.get("/api/region.js")
+    assert js.headers["content-type"].startswith("text/javascript")
+    assert js.text.startswith("window.REGION = {") and "window.regionView = function" in js.text

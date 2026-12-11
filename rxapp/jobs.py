@@ -12,6 +12,7 @@ from typing import Dict, Optional
 import numpy as np
 
 from .config import CONFIG
+from .region import REGION
 from .spectrum import LeasedSpectrumStream
 from .vhf import WINDOW_HZ
 
@@ -30,7 +31,7 @@ class Band:
 
 
 BANDS: Dict[str, Band] = {b.name: b for b in [
-    Band("am", 530e3, 1700e3, 10e3, "am"),
+    Band("am", *REGION.mw, "am"),                    # 530-1700 kHz on 10 kHz, or 531-1602 on 9 kHz (Europe)
     Band("120m", 2.3e6, 2.495e6, 5e3, "am"),
     Band("90m", 3.2e6, 3.4e6, 5e3, "am"),
     Band("75m", 3.9e6, 4.0e6, 5e3, "am"),
@@ -44,19 +45,15 @@ BANDS: Dict[str, Band] = {b.name: b for b in [
     Band("16m", 17.48e6, 17.9e6, 5e3, "am"),
     Band("13m", 21.45e6, 21.85e6, 5e3, "am"),
     Band("wwv", 2.5e6, 25e6, 0, "am"),       # handled specially: the WWV frequencies
-    Band("160m", 1.8e6, 2.0e6, 0, "lsb"),
-    Band("80m", 3.6e6, 4.0e6, 0, "lsb"),
-    Band("40m", 7.125e6, 7.3e6, 0, "lsb"),
-    Band("20m", 14.15e6, 14.35e6, 0, "usb"),
-    Band("17m", 18.11e6, 18.168e6, 0, "usb"),
-    Band("15m", 21.2e6, 21.45e6, 0, "usb"),
-    Band("12m", 24.93e6, 24.99e6, 0, "usb"),
-    Band("10m", 28.3e6, 28.85e6, 0, "usb"),
+    # amateur phone segments, as the region's band plan has them (rxapp/region.py); LSB below 10 MHz
+    *[Band(n, lo, hi, 0, "lsb" if hi < 10e6 else "usb") for n, (lo, hi) in REGION.phone.items()],
+    # 60 m where it is a band rather than channels (IARU Region 1): searched like the others, USB
+    *([Band("60m-ham", *REGION.sixty_segment, 0, "usb")] if REGION.sixty_segment else []),
     Band("cb", 26.965e6, 27.405e6, 10e3, "am"),
-    Band("fm", 88.1e6, 107.9e6, 200e3, "wfm", band="vhf"),
-    Band("air", 118.0e6, 136.975e6, 25e3, "am", band="vhf"),
-    Band("2m", 144.0e6, 148.0e6, 0, "nfm", band="vhf"),
-    Band("wx", 162.4e6, 162.55e6, 25e3, "nfm", band="vhf"),
+    Band("fm", REGION.fm[0], REGION.fm[1], REGION.fm[2], "wfm", band="vhf"),
+    Band("air", 118.0e6, 136.975e6, REGION.air_grid_hz, "am", band="vhf"),     # 25 kHz, or 8.33 in Europe
+    Band("2m", *REGION.band_2m, 0, "nfm", band="vhf"),
+    *([Band("wx", min(REGION.weather_hz), max(REGION.weather_hz), 25e3, "nfm", band="vhf")] if REGION.weather_hz else []),
 ]}
 
 WWV_HZ = [2.5e6, 5e6, 10e6, 15e6, 20e6, 25e6]

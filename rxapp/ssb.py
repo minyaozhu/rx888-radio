@@ -3,8 +3,8 @@
 Coast Guard) and a passband check that says which of them have a signal right now.
 
 Frequencies are the dial (suppressed-carrier) frequency, as published; the voice sits 300-2700 Hz above it
-(USB) or below it (LSB). By convention amateurs use LSB below 10 MHz (except the 60 m channels), USB above;
-everything else on HF voice is USB.
+(USB) or below it (LSB). By convention amateurs use LSB below 10 MHz (except 60 m), USB above; everything else
+on HF voice is USB. The amateur band plan (phone segments, 60 m channels or band) follows the region setting.
 """
 
 import asyncio
@@ -13,15 +13,12 @@ from typing import Dict, List
 import numpy as np
 
 from .jobs import BANDS
+from .region import REGION, sixty_ssb_channels
 
 # group, kHz, mode, name, note
 CHANNELS = [
     ("ham", 3985.0, "lsb", "80 m QRP SSB calling", "low-power stations' calling frequency"),
-    ("ham", 5330.5, "usb", "60 m channel 1", "US amateur 60 m channel (USB, 100 W ERP)"),
-    ("ham", 5346.5, "usb", "60 m channel 2", "US amateur 60 m channel"),
-    ("ham", 5357.0, "usb", "60 m channel 3", "US amateur 60 m channel"),
-    ("ham", 5371.5, "usb", "60 m channel 4", "US amateur 60 m channel"),
-    ("ham", 5403.5, "usb", "60 m channel 5", "US amateur 60 m channel"),
+    *sixty_ssb_channels(REGION),       # the US 60 m channels; none in IARU Region 1 (a band: HAM_BANDS)
     ("ham", 7285.0, "lsb", "40 m QRP SSB calling", "low-power stations' calling frequency"),
     ("ham", 14285.0, "usb", "20 m QRP SSB calling", "low-power stations' calling frequency"),
     ("ham", 14300.0, "usb", "Maritime Mobile Service Net", "daily nets for boats at sea; also emergency traffic"),
@@ -68,8 +65,10 @@ CHANNELS = [
 ]
 GROUPS = {"ham": "Amateur", "air": "Aviation", "mil": "Military", "marine": "Marine"}
 # amateur phone segments the scanner can search (scanner band name, label, sideband)
-HAM_BANDS = [("160m", "160 m", "lsb"), ("80m", "80 / 75 m", "lsb"), ("40m", "40 m", "lsb"), ("20m", "20 m", "usb"),
-             ("17m", "17 m", "usb"), ("15m", "15 m", "usb"), ("12m", "12 m", "usb"), ("10m", "10 m", "usb")]
+HAM_BANDS = [("160m", "160 m", "lsb"), ("80m", "80 / 75 m" if REGION.name == "us" else "80 m", "lsb"),
+             *([("60m-ham", "60 m", "usb")] if REGION.sixty_segment else []), ("40m", "40 m", "lsb"),
+             ("20m", "20 m", "usb"), ("17m", "17 m", "usb"), ("15m", "15 m", "usb"), ("12m", "12 m", "usb"),
+             ("10m", "10 m", "usb")]
 
 PASS = (300.0, 2700.0)      # the voice band, Hz from the dial frequency
 

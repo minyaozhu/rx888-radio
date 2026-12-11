@@ -165,7 +165,7 @@ function drawTimeline() {
 // the air, with the latest words), flights at the airport whose tower/ground they're talking to, or
 // along the SFO Quiet Bridge arrival flow when they're with NorCal Approach.
 // zoomSnap 0.25: finer zoom steps, so a saved view can be just right
-const map = L.map('map', {zoomControl: true, attributionControl: true, zoomSnap: 0.25, zoomDelta: 0.5}).setView([37.62, -122.16], 9);
+const map = L.map('map', {zoomControl: true, attributionControl: true, zoomSnap: 0.25, zoomDelta: 0.5}).setView([37.62, -122.16], 9);   // homeView() below puts it in place
 // Leaflet measures its box when created; fonts and the panel layout settle later, so measure again
 // Default view: whatever was saved with ★ (kept in this browser), else DEFAULT_VIEW
 const VIEW_KEY = 'airband.mapView';
@@ -174,7 +174,8 @@ function savedView() {
   catch (e) { return null; }
 }
 // The built-in default: the view chosen on 2026-10-23 (the bay, Foster City to Fremont, zoom 10)
-const DEFAULT_VIEW = {lat: 37.563, lon: -122.156, zoom: 10};
+// opening view: this page's own (the Bay) when the receiver is there, else its locator (window.regionView, /api/region.js)
+const DEFAULT_VIEW = (window.regionView ? regionView(37.563, -122.156, 10) : {lat: 37.563, lon: -122.156, zoom: 10});
 const homeView = () => { const v = savedView() || DEFAULT_VIEW; map.setView([v.lat, v.lon], v.zoom, {animate: false}); };
 homeView();
 for (const ms of [200, 800, 2000]) setTimeout(() => { map.invalidateSize(); if (ms === 800) homeView(); }, ms);

@@ -50,7 +50,8 @@ import numpy as np
 from ka9q import RadiodControl
 
 from rxapp.addr import maddr
-from rxapp.config import CONFIG
+from rxapp.config import CONFIG, RUNTIME
+from rxapp.region import REGION, centre as region_centre
 from rxapp.spectrum import LeasedSpectrumStream
 from rxapp.speech import (COMPRESSION_MAX, HALLUCINATIONS, VOICED_MIN, WHISPER, prepare,  # noqa: F401
                           transcribe, voiced_share)
@@ -99,7 +100,10 @@ class Profile:
     voiced_check: bool = False   # skip Whisper when too little of it is voiced (digital_check does this too)
 
 
-AIR = Profile("air", "am", 25e3, 3, 3, 10.0, 0.0, ((118.0e6, 136.975e6),), ATC_PROMPT, "AIR", False, min_frames=2)
+# Airband AM on the region's raster: 25 kHz in the US, 8.33 kHz (25 / 3: every 25 kHz channel is on it too) in
+# Europe (rxapp/region.py)
+AIR = Profile("air", "am", REGION.air_grid_hz, 3, 3, 10.0, 0.0, ((118.0e6, 136.975e6),), ATC_PROMPT, "AIR", False,
+              min_frames=2)
 # Public-safety FM: 12.5 kHz channels on a 2.5 kHz raster (154.0025, 158.4375; 42.500, 42.280).
 # A voice FM signal lights ~4-5 grid points, so "wide" needs much more; NOAA weather (162.4-162.55) excluded.
 # The 2.5 kHz grid means ~3,300 points per window: single-frame noise peaks would open dozens of channels
@@ -117,7 +121,7 @@ MARINE_PROMPT = ("Marine VHF radio, San Francisco Bay. Coast Guard Sector San Fr
 MARINE = Profile("marine", "nfm", 25e3, 1, 3, 10.0, 0.0,
                  ((156.0e6, 156.5e6), (156.55e6, 157.45e6), (160.6e6, 161.95e6)), MARINE_PROMPT, "MAR", False,
                  min_frames=2)
-# APRS: data only (no voice channels); the window's work is AprsReceiver on 144.390 MHz
+# APRS: data only (no voice channels); the window's work is AprsReceiver on the region's APRS frequency
 APRS = Profile("aprs", "nfm", 25e3, 1, 3, 10.0, 0.0, (), "", "APRS", False)
 UHF_PROMPT = ("Business and industrial two-way radio, San Francisco Bay Area: security, maintenance, facilities, "
               "school bus, transit, construction, utilities, hospital, hotel, warehouse, parking, event staff. "
@@ -134,14 +138,15 @@ P25_PROMPT = ("Police, fire and EMS dispatch, San Francisco Bay Area. Engine, Me
 P25 = Profile("p25", "nfm", 25e3, 1, 3, 10.0, 0.0, (), P25_PROMPT, "P25", False, voiced_check=True)
 P25_MIN_SEC = 0.8                # recorded calls shorter than this aren't transcribed
 PROFILES = {"air": AIR, "safety": SAFETY, "marine": MARINE, "aprs": APRS, "p25": P25, "uhf": UHF}
-APRS_HZ = 144.390e6
+APRS_HZ = REGION.aprs_hz      # 144.390 MHz in the US, 144.800 in Europe
 MULTIMON = Path(__file__).resolve().parent / "tools" / "multimon-ng" / "build" / "multimon-ng"
-NOAA_HZ = [162.400e6, 162.425e6, 162.450e6, 162.475e6, 162.500e6, 162.525e6, 162.550e6]
+NOAA_HZ = list(REGION.weather_hz)   # NOAA weather radio: US only
 # ADS-B: short hops of the VHF tuner to 1090 MHz in the middle of any VHF window (see AdsbHopper)
 ADSB_HZ = 1090e6
 ADSB_TUNE_OFFSET = 1.0e6      # tune 1 MHz above, so 1090 MHz sits away from the tuner's DC spike
 ADSB_PLAN = "off"             # no hops unless --adsb-plan asks: each one takes the tuner off the window
-ADSB_REF = (37.6, -122.2)     # reference for decoding positions from one message (anywhere within ~180 NM)
+# reference for decoding positions from one message (anywhere within ~180 NM): the Bay, or the receiver's locator
+ADSB_REF = region_centre(RUNTIME.qth, (37.6, -122.2))
 AIS_CENTRE = 162.000e6        # AIS channel A 161.975, B 162.025: both in a 96 kHz IQ channel here
 AIS_RATE = 96000
 AIS_CATCHER = Path(__file__).resolve().parent / "tools" / "AIS-catcher" / "build" / "AIS-catcher"
@@ -461,7 +466,7 @@ class AisReceiver:
 
 # ---- APRS ---------------------------------------------------------------------------------
 class AprsReceiver:
-    """While the APRS window is on: radiod FM audio on 144.390 MHz, resampled to 22,050 Hz and piped into
+    """While the APRS window is on: radiod FM audio on APRS_HZ, resampled to 22,050 Hz and piped into
     multimon-ng (AFSK1200, -A); its TNC2 lines are parsed with aprslib into stations."""
 
     def __init__(self, out_dir: Path):

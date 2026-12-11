@@ -238,7 +238,9 @@ $('find').addEventListener('input', draw);
 
 async function load() {
   S.data = await api('/api/ssb/channels');
-  $('bands').innerHTML = [...S.data.ham_bands, {band: '60m', label: '60 m channels'}]
+  // US: 60 m is five channels (a tick shows just them); IARU Region 1: a band, searched like the others
+  const sixty = S.data.channels.some((c) => c.group === 'ham' && c.freq_hz > 5.3e6 && c.freq_hz < 5.41e6);
+  $('bands').innerHTML = [...S.data.ham_bands, ...(sixty ? [{band: '60m', label: '60 m channels'}] : [])]
     .map((b) => `<label><input type="checkbox" value="${b.band}">${b.label}</label>`).join('')
     + '<span class="lanesub" style="align-self:center">none ticked = every band</span>';
   $('bands').addEventListener('change', draw);
@@ -326,7 +328,10 @@ tPoll(); setInterval(tPoll, 3000); setInterval(beat, 4000);
 
 // the spectrum tile (minispec.js): around the channel playing; nothing playing: the section's range (Amateur:
 // 160-10 m, each band a segment; other sections: the span of their channels)
-const SSB_CONTEXT = [[1.8e6, 2e6, '160 m'], [3.5e6, 4e6, '80 m'], [5.25e6, 5.45e6, '60 m'], [7e6, 7.3e6, '40 m'], [14e6, 14.35e6, '20 m'],
+// (Europe, IARU Region 1: 80 m ends at 3.8 MHz, 40 m at 7.2, and 60 m is 5351.5-5366.5 kHz: window.REGION)
+const EU = !!(window.REGION && REGION.name === 'iaru1');
+const SSB_CONTEXT = [[1.8e6, 2e6, '160 m'], [3.5e6, EU ? 3.8e6 : 4e6, '80 m'], EU ? [5.3515e6, 5.3665e6, '60 m'] : [5.25e6, 5.45e6, '60 m'],
+  [7e6, EU ? 7.2e6 : 7.3e6, '40 m'], [14e6, 14.35e6, '20 m'],
   [18.068e6, 18.168e6, '17 m'], [21e6, 21.45e6, '15 m'], [24.89e6, 24.99e6, '12 m'], [28e6, 29.7e6, '10 m']];
 // listening: on an amateur band, the whole amateur range (160-10 m, each band a segment, the channel's lit);
 // elsewhere 300 kHz around it. The channel shaded; zoom: its passband.
@@ -343,7 +348,7 @@ function ssbContext() {
 }
 // scanning: the whole of what is being scanned (Amateur: the selected bands side by side, each a segment; other
 // sections: the span of their listed channels), the part being captured highlighted; zoom: just that part
-const SSB_BAND_KEY = {'160m': '160 m', '80m': '80 m', '60m': '60 m', '40m': '40 m', '20m': '20 m', '17m': '17 m',
+const SSB_BAND_KEY = {'160m': '160 m', '80m': '80 m', '60m': '60 m', '60m-ham': '60 m', '40m': '40 m', '20m': '20 m', '17m': '17 m',
   '15m': '15 m', '12m': '12 m', '10m': '10 m'};
 function scanContext() {
   const sc = S.scanning, live = miniSpec.scan();

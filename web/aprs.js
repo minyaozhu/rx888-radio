@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// APRS, Live: stations heard on 144.390 MHz on the Bay map, with tracks, details and the raw packets.
+// APRS, Live: stations heard on the APRS frequency (144.390 MHz in the US, 144.800 in Europe: window.REGION from
+// /api/region.js) on the map, with tracks, details and the raw packets.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -12,8 +13,12 @@ const ICON = {car: '🚗', truck: '🚚', van: '🚐', jeep: '🚙', motorcycle:
   weather: '🌤️', digipeater: '📡', gateway: '📶', repeater: '🗼', balloon: '🎈', aircraft: '✈️', helicopter: '🚁', boat: '⛵',
   ambulance: '🚑', fire: '🚒', bus: '🚌', train: '🚆', RV: '🚐', dot: '•', other: '📍'};
 const S = {session: null, stations: [], packets: [], sel: null, status: {}, live: false};
+const APRS_HZ = (window.REGION && REGION.aprs_hz) || 144.39e6, APRS_MHZ = (APRS_HZ / 1e6).toFixed(3);
+for (const el of document.querySelectorAll('.aprsF')) el.textContent = APRS_MHZ;
 
-const map = L.map('map', {zoomSnap: 0.25}).setView([37.62, -122.16], 9);
+// opening view: this page's own (the Bay) when the receiver is there, else its locator (window.regionView, /api/region.js)
+const VIEW0 = (window.regionView ? regionView(37.62, -122.16, 9) : {lat: 37.62, lon: -122.16, zoom: 9});
+const map = L.map('map', {zoomSnap: 0.25}).setView([VIEW0.lat, VIEW0.lon], VIEW0.zoom);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 17,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 for (const ms of [200, 800, 2000]) setTimeout(() => map.invalidateSize(), ms);
@@ -82,9 +87,9 @@ async function poll() {
     const st = S.status, a = st.aprs || {};
     $('fLive').className = 'live' + (S.live && st.listening ? '' : ' off');
     const left = st.next_switch ? Math.max(0, st.next_switch - Date.now() / 1000) : null;
-    $('fLive').lastChild.textContent = !S.live ? 'recorded' : st.listening ? 'listening on 144.390' : `away on ${st.window}${left != null ? ` · switch in ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : ''}`;
+    $('fLive').lastChild.textContent = !S.live ? 'recorded' : st.listening ? `listening on ${APRS_MHZ}` : `away on ${st.window}${left != null ? ` · switch in ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : ''}`;
     const notice = !S.live ? 'No APRS session is running. Start voice_session.py with an aprs window (see README).'
-      : a.error ? a.error : !st.listening ? 'The receiver is on another window right now; APRS is decoded during its turn in the rotation. “Switch receiver here” keeps it on 144.390 MHz.' : '';
+      : a.error ? a.error : !st.listening ? `The receiver is on another window right now; APRS is decoded during its turn in the rotation. “Switch receiver here” keeps it on ${APRS_MHZ} MHz.` : '';
     $('notice').textContent = notice; $('notice').style.display = notice ? '' : 'none';
     const [stn, pk] = await Promise.all([api(`/api/aprs/stations?session=${S.session}&since=${window.statsReset ? statsReset.since() : 0}`), api(`/api/aprs/packets?session=${S.session}&limit=300`)]);
     S.stations = stn.stations || []; S.packets = pk;
@@ -96,9 +101,9 @@ $('session').addEventListener('change', () => loadSession($('session').value));
 if (window.statsReset) statsReset.onChange(() => poll());
 loadSession().catch(() => poll()).finally(() => setInterval(poll, 4000));
 
-// the spectrum tile (minispec.js): the APRS window, 144.390 MHz marked
+// the spectrum tile (minispec.js): the APRS window, the APRS frequency marked
 window.miniSpecRange = () => {
-  const r = miniSpec.voice(S.status, 'aprs', [{f: 144.39e6, label: 'APRS', color: '#4cd08a'}]);
-  if (r) r.zoom = {lo: 144.39e6 - 60e3, hi: 144.39e6 + 60e3, label: '144.390 MHz · APRS', marks: [{f: 144.39e6, play: true, width: 12.5e3, label: 'APRS'}]};
+  const r = miniSpec.voice(S.status, 'aprs', [{f: APRS_HZ, label: 'APRS', color: '#4cd08a'}]);
+  if (r) r.zoom = {lo: APRS_HZ - 60e3, hi: APRS_HZ + 60e3, label: `${APRS_MHZ} MHz · APRS`, marks: [{f: APRS_HZ, play: true, width: 12.5e3, label: 'APRS'}]};
   return r;
 };

@@ -34,6 +34,7 @@ from .wspr import WsprMonitor, grid_ll, km_between
 from .cw import CwMonitor
 from .hfgain import GAIN_MAX, SLIDER_MIN, HfGain
 from .jobs import BANDS, Recorder, Scanner
+from .region import REGION, REGIONS, centre as region_centre, info as region_info_dict, load as region_load
 from .monitor import Monitor
 from .radio import Radio
 from .rtp import RtpHub
@@ -123,7 +124,8 @@ async def lifespan(app):
             except Exception as e:
                 log.warning("could not restart %s: %s", mon.proto.name, e)
     S.jx = Junctions()                  # highway junctions for placing public-safety calls (offline table)
-    S.adsb = AdsbFeed(enabled=RUNTIME.adsb_feed)
+    # the adsb.fi feed's circle: around the Bay, or the receiver's locator when that is elsewhere (rxapp/region.py)
+    S.adsb = AdsbFeed(*region_centre(RUNTIME.qth, (37.6, -122.2)), enabled=RUNTIME.adsb_feed)
     S.adsb.start()                      # fetches only while a page is asking for aircraft
     S.ssbv = SsbTranscriber(S.radio, S.rtp, CONFIG.data_dir / "ssb", enabled=RUNTIME.ssb_transcribe)
     S.ssbv.start()
@@ -226,6 +228,50 @@ async def info():
             "adc_rates_hz": sorted(RADIOD_CONFS), "adc_rate_hz": RUNTIME.adc_rate_hz,
             "band": S.radio.band, "vhf": S.radio.vhf.info(), "spectrum": S.spectrum.info(),
             "hf_gain": {"db": RUNTIME.hf_gain_db, "min": SLIDER_MIN, "max": GAIN_MAX}}
+
+
+# ---------------------------------------------------------------- region (rxapp/region.py)
+class RegionPick(BaseModel):
+    region: str
+
+
+@app.get("/api/region")
+async def region_info():
+    """The regional frequencies in use (APRS, band plans, FM raster, ...) and the receiver's locator. "saved" is
+    the setting; "next" what the next start of rxapp and voice_session.py will use (RXAPP_REGION wins), "restart"
+    whether that differs from the region in use now."""
+    nxt = region_load().name                       # what the next start picks (RXAPP_REGION wins over the setting)
+    return {**region_info_dict(REGION, RUNTIME.qth), "saved": RUNTIME.region, "next": nxt, "restart": nxt != REGION.name}
+
+
+@app.get("/api/region.js")
+async def region_js():
+    """The same, for pages to load before their own scripts: <script src="/api/region.js"></script> sets
+    window.REGION synchronously, so constants built at load (presets, band plans) can use it."""
+    body = "window.REGION = " + json.dumps(region_info_dict(REGION, RUNTIME.qth)) + ";\n" + _REGION_VIEW_JS
+    return Response(body, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+# a map's opening view: the page's own when it is local to the receiver (within local_km of the locator), else the
+# locator's centre (rxapp/region.py centre(): the same rule for the ADS-B reference)
+_REGION_VIEW_JS = """window.regionView = function (lat, lon, zoom) {
+  var r = window.REGION, h = r && r.home, k = Math.PI / 180;
+  if (!h) return {lat: lat, lon: lon, zoom: zoom};
+  var s = Math.pow(Math.sin((lat - h[0]) * k / 2), 2) + Math.cos(h[0] * k) * Math.cos(lat * k) * Math.pow(Math.sin((lon - h[1]) * k / 2), 2);
+  if (6371 * 2 * Math.asin(Math.sqrt(Math.min(1, s))) <= r.local_km) return {lat: lat, lon: lon, zoom: zoom};
+  return {lat: h[0], lon: h[1], zoom: Math.min(zoom, 9)};
+};
+"""
+
+
+@app.post("/api/region")
+async def region_set(body: RegionPick):
+    if body.region not in REGIONS:
+        raise HTTPException(400, f"region is one of {', '.join(REGIONS)}")
+    RUNTIME.region = body.region
+    RUNTIME.save()
+    S.store.event("region", region=body.region)
+    return await region_info()
 
 
 class BandSwitch(BaseModel):
@@ -866,7 +912,7 @@ async def safety_incidents(session: Optional[str] = None):
 # ---------------------------------------------------------------- receiver focus (voice_session.py reads this)
 FOCUS_FILE = CONFIG.data_dir / "voice_control.json"
 FOCUS_VALUES = {"air": "airband windows", "safety": "public-safety windows", "marine": "the marine window (AIS, marine radio, weather)",
-                "aprs": "the APRS window (144.390 MHz)",
+                "aprs": f"the APRS window ({REGION.aprs_hz / 1e6:.3f} MHz)",
                 "p25": "the 700 MHz P25 trunked system",
                 "uhf": "the UHF business and public-safety windows (450-470 MHz)",
                 "hf": "the HF input (FT8, SSTV, low band)",

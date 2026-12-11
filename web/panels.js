@@ -5,17 +5,23 @@
 // (state, tune, switchBand, api, flash, ...) it uses once the page is running.
 'use strict';
 
+// The region's band plan (window.REGION, from /api/region.js; rxapp/region.py): US values if it didn't load
+const RG = window.REGION || {band_2m: [144e6, 148e6], band_70cm: [420e6, 450e6], personal: [462e6, 468e6, 'FRS / GMRS'],
+                             mw: [530e3, 1700e3, 10e3], fm: [88.1e6, 107.9e6, 200e3], name: 'us',
+                             phone: {'160m': [1.8e6, 2e6], '80m': [3.6e6, 4e6], '40m': [7.125e6, 7.3e6]}, sixty_segment: null};
 const PANEL_PRESETS = [
   {lo: 0, hi: 2e6, label: '0–2 MHz (LF / MW)'},
   {lo: 2e6, hi: 30e6, label: '2–30 MHz (HF)'},
   {lo: 26.96e6, hi: 27.41e6, label: 'CB'},
-  {lo: 88e6, hi: 108e6, label: 'FM broadcast'},
+  {lo: RG.fm[2] < 200e3 ? 87.5e6 : 88e6, hi: 108e6, label: 'FM broadcast'},
   {lo: 118e6, hi: 137e6, label: 'Airband'},
-  {lo: 144e6, hi: 148e6, label: '2 m'},
+  {lo: RG.band_2m[0], hi: RG.band_2m[1], label: '2 m'},
   {lo: 150e6, hi: 174e6, label: 'VHF-high (public safety, marine)'},
   {lo: 400e6, hi: 470e6, label: 'UHF 400–470 MHz'},
-  {lo: 420e6, hi: 450e6, label: '70 cm'},
-  {lo: 462e6, hi: 468e6, label: 'FRS / GMRS'},
+  {lo: RG.band_70cm[0], hi: RG.band_70cm[1], label: '70 cm'},
+  // licence-free personal radio: FRS / GMRS in the US, PMR446 in Europe (a narrow band: shown with some room)
+  RG.personal[1] - RG.personal[0] < 1e6 ? {lo: RG.personal[0] - 0.4e6, hi: RG.personal[1] + 0.4e6, label: RG.personal[2]}
+    : {lo: RG.personal[0], hi: RG.personal[1], label: RG.personal[2]},
 ];
 const PANEL_DEFAULTS = ['0–2 MHz (LF / MW)', '2–30 MHz (HF)', 'Airband', '70 cm'].map((l) => PANEL_PRESETS.find((p) => p.label === l));
 const PANEL_LIVE_S = 3;                     // a column counts as live if updated this recently
@@ -395,9 +401,11 @@ function panelsRedraw() { followTuning(); for (const p of PG.panels) drawPanel(p
 // ------------------------------------------------------------------ tuning from a panel
 // HF band plan for a click: what voice there is usually sent as. Elsewhere the current mode stays.
 const HF_PLAN = [
-  [530e3, 1710e3, 'am'],                                     // AM broadcast
-  [1.8e6, 2.0e6, 'lsb'], [3.6e6, 4.0e6, 'lsb'], [7.125e6, 7.3e6, 'lsb'],   // amateur phone, LSB below 10 MHz
-  [5.33e6, 5.41e6, 'usb'],                                   // 60 m channels
+  [RG.mw[0], RG.mw[1] + 10e3, 'am'],                         // AM broadcast
+  // amateur phone (the region's band plan), LSB below 10 MHz
+  [RG.phone['160m'][0], RG.phone['160m'][1], 'lsb'], [RG.phone['80m'][0], RG.phone['80m'][1], 'lsb'],
+  [RG.phone['40m'][0], RG.phone['40m'][1], 'lsb'],
+  RG.sixty_segment ? [RG.sixty_segment[0] - 2.5e3, RG.sixty_segment[1] + 0.5e3, 'usb'] : [5.33e6, 5.41e6, 'usb'],   // 60 m
   [14.15e6, 14.35e6, 'usb'], [18.11e6, 18.168e6, 'usb'], [21.2e6, 21.45e6, 'usb'], [24.93e6, 24.99e6, 'usb'],
   [28.3e6, 29.3e6, 'usb'], [29.5e6, 29.7e6, 'nfm'],          // 10 m: SSB, then the FM repeaters
   [26.965e6, 27.405e6, 'am'],                                // CB: AM (SSB users mostly on channel 38 LSB)
@@ -406,7 +414,7 @@ const HF_PLAN = [
   [17.48e6, 17.9e6, 'am'], [21.45e6, 21.85e6, 'am'], [25.67e6, 26.1e6, 'am'],   // shortwave broadcast
 ];
 function modeFor(f, band) {
-  if (band === 'vhf') return f >= 87.5e6 && f <= 108e6 ? 'wfm' : f >= 108e6 && f < 137e6 ? 'am' : 'nfm';
+  if (band === 'vhf') return f >= 87.5e6 && f < 108e6 ? 'wfm' : f >= 108e6 && f < 137e6 ? 'am' : 'nfm';
   const plan = HF_PLAN.find(([lo, hi]) => f >= lo && f <= hi);
   if (plan) return plan[2];
   const m = current() && current().mode;

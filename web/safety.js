@@ -301,7 +301,9 @@ $('chans').addEventListener('click', (e) => {
 // Transmissions grouped into incidents: a type from the radio codes and words, a place (the highway junction the
 // call names, from OpenStreetMap, or a town), a track when it moves, the units on it, and a timeline. Open
 // incidents are bright and labelled; closed ones (cleared, cancelled, or quiet for 90 minutes) are faded.
-const map = L.map('map', {zoomSnap: 0.25}).setView([37.42, -121.98], 9.5);
+// opening view: this page's own (the Bay) when the receiver is there, else its locator (window.regionView, /api/region.js)
+const VIEW0 = (window.regionView ? regionView(37.42, -121.98, 9.5) : {lat: 37.42, lon: -121.98, zoom: 9.5});
+const map = L.map('map', {zoomSnap: 0.25}).setView([VIEW0.lat, VIEW0.lon], VIEW0.zoom);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 17,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 for (const ms of [200, 800, 2000]) setTimeout(() => map.invalidateSize(), ms);

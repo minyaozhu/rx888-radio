@@ -24,6 +24,7 @@ import numpy as np
 
 from .config import CONFIG, ROOT, RUNTIME
 from .ft8 import RATE, Feed
+from .region import GRID, REGION, grid_ll  # noqa: F401  (grid_ll: server.py imports it from here)
 
 log = logging.getLogger(__name__)
 
@@ -32,12 +33,11 @@ SLOT_SEC = 120.0
 DECODE_DELAY = 1.5
 DECODE_JOBS = 3
 FILTER_HZ = (1250.0, 1750.0)          # WSPR lives in 1400-1600 Hz of the USB audio
-DIALS = [("160m", 1.8366e6), ("80m", 3.5686e6), ("60m", 5.2872e6), ("40m", 7.0386e6), ("30m", 10.1387e6),
+DIALS = [("160m", 1.8366e6), ("80m", 3.5686e6), ("60m", REGION.wspr_60m_hz), ("40m", 7.0386e6), ("30m", 10.1387e6),
          ("20m", 14.0956e6), ("17m", 18.1046e6), ("15m", 21.0946e6), ("12m", 24.9246e6), ("10m", 28.1246e6),
          ("6m", 50.293e6)]
 # wsprd prints e.g. "1031 -15  0.3  14.097105  0  K6ABC CM87 33": (date/time or file name), snr, dt, MHz, drift, message
 LINE = re.compile(r"^\S+\s+(?P<snr>-?\d+)\s+(?P<dt>-?\d+\.\d+)\s+(?P<mhz>\d+\.\d+)\s+(?P<drift>-?\d+)\s+(?P<msg>.+?)\s*$")
-GRID = re.compile(r"^[A-R]{2}\d{2}([a-x]{2})?$", re.I)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wspr (
@@ -45,21 +45,6 @@ CREATE TABLE IF NOT EXISTS wspr (
   call TEXT, grid TEXT, dbm INTEGER, km REAL, msg TEXT);
 CREATE INDEX IF NOT EXISTS wspr_t ON wspr(t);
 """
-
-
-def grid_ll(g: str):
-    """Maidenhead locator (4 or 6 characters) -> (lat, lon) of its centre."""
-    if not g or not GRID.match(g):
-        return None
-    g = g.upper()
-    lon = (ord(g[0]) - 65) * 20 - 180 + int(g[2]) * 2
-    lat = (ord(g[1]) - 65) * 10 - 90 + int(g[3])
-    if len(g) >= 6:
-        lon += (ord(g[4]) - 65) * (2 / 24) + 1 / 24
-        lat += (ord(g[5]) - 65) / 24 + 1 / 48
-    else:
-        lon, lat = lon + 1, lat + 0.5
-    return lat, lon
 
 
 def km_between(a, b) -> Optional[float]:

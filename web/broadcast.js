@@ -13,6 +13,8 @@ const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<'
 const khz = (f) => (f / 1e3).toLocaleString(undefined, {maximumFractionDigits: 1});
 const mhzs = (f) => (f / 1e6).toFixed(1);
 
+// the region's broadcast bands (window.REGION from /api/region.js; US values if it didn't load)
+const BC = window.REGION || {mw: [530e3, 1700e3, 10e3], fm: [88.1e6, 107.9e6, 200e3]};
 const S = {stereo: {}, stereoAt: 0, sec: 'am', st: null, sw: null, hits: {am: {}, fm: {}, sw: {}}, scanned: {}, playing: null, chans: {}};
 
 // ------------------------------------------------------------------ receiver input
@@ -164,7 +166,8 @@ $('scan').addEventListener('click', async () => {
       });
     } else {
       await ensureInput(sec, 98e6, true);
-      const what = sec === 'fm' ? 'scanning 88–108 MHz (the tuner steps across the band, ~25 s)' : 'scanning 530–1700 kHz';
+      const what = sec === 'fm' ? `scanning ${BC.fm[0] / 1e6}–${BC.fm[1] / 1e6} MHz (the tuner steps across the band, ~25 s)`
+        : `scanning ${BC.mw[0] / 1e3}–${BC.mw[1] / 1e3} kHz`;
       const H = S.hits[sec] = {};
       $('scanNote').textContent = what + '…'; draw();
       const r = await postStream(`/api/scan/${sec}/stream`, {}, (hits) => {
@@ -293,8 +296,10 @@ setInterval(async () => {                 // the shortwave schedule changes on t
 // the spectrum tile (minispec.js): around the station playing
 // scanning: the whole section (shortwave: its meter bands marked, the one being scanned lit), the part being
 // captured highlighted, zoom: just that part; else the section's band, the station playing shaded (zoom: around it)
-const SEC_BAND = {am: [520e3, 1720e3, 'AM broadcast · 520–1720 kHz'], sw: [2.3e6, 26.1e6, 'Shortwave broadcast · 2.3–26.1 MHz'],
-                  fm: [87.7e6, 108.1e6, 'FM broadcast · 87.7–108.1 MHz']};
+// (the region's AM / FM bands: 530-1700 kHz and 88.1-107.9 MHz in the US, 531-1602 kHz and 87.5-108 MHz in Europe)
+const SEC_BAND = {am: [BC.mw[0] - 10e3, BC.mw[1] + 20e3, `AM broadcast · ${(BC.mw[0] - 10e3) / 1e3}–${(BC.mw[1] + 20e3) / 1e3} kHz`],
+                  sw: [2.3e6, 26.1e6, 'Shortwave broadcast · 2.3–26.1 MHz'],
+                  fm: [BC.fm[0] - 0.4e6, BC.fm[1] + 0.2e6, `FM broadcast · ${((BC.fm[0] - 0.4e6) / 1e6).toFixed(1)}–${((BC.fm[1] + 0.2e6) / 1e6).toFixed(1)} MHz`]};
 window.miniSpecRange = () => {
   const sc = S.scanning;
   if (sc && SEC_BAND[sc.sec]) {

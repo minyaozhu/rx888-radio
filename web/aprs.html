@@ -169,9 +169,9 @@ button.on{background:var(--magenta)}
 <body>
 <div class="wrap">
   <header>
-    <div class="eyebrow"><a href="/" target="_top" style="color:inherit">rxapp</a> · APRS · 144.390 MHz · RX-888</div>
+    <div class="eyebrow"><a href="/" target="_top" style="color:inherit">rxapp</a> · APRS · <span class="aprsF">144.390</span> MHz · RX-888</div>
     <h1>APRS, Live</h1>
-    <p class="sub">The Automatic Packet Reporting System: radio amateurs' cars, homes, weather stations, balloons and relay stations report their positions and data in short digital bursts on 144.390 MHz. Decoded here with multimon-ng and plotted on the map.</p>
+    <p class="sub">The Automatic Packet Reporting System: radio amateurs' cars, homes, weather stations, balloons and relay stations report their positions and data in short digital bursts on <span class="aprsF">144.390</span> MHz. Decoded here with multimon-ng and plotted on the map.</p>
     <div class="facts">
       <span><b>STATUS</b><em id="fLive" class="live off" style="font-style:normal"><i></i>–</em></span>
       <span><b>PACKETS</b><em id="fPk" style="font-style:normal">–</em></span>
@@ -199,12 +199,13 @@ button.on{background:var(--magenta)}
     <h2 style="font:700 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0">Packets</h2>
     <ul class="plog" id="log"></ul>
   </div>
-  <p class="caveat">APRS shares the VHF tuner with the airband and public-safety windows, so the receiver hears 144.390 MHz only during its window in the rotation (or all the time while held here). Positions are what the stations report; objects (events, repeaters, storms) are placed by whoever sent them. Packets that aprslib can't parse are still listed.</p>
+  <p class="caveat">APRS shares the VHF tuner with the airband and public-safety windows, so the receiver hears <span class="aprsF">144.390</span> MHz only during its window in the rotation (or all the time while held here). Positions are what the stations report; objects (events, repeaters, storms) are placed by whoever sent them. Packets that aprslib can't parse are still listed.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="statsreset.js?v=2" data-page="aprs"></script>
-<script src="aprs.js?v=5"></script>
-<script src="focus.js?v=2" data-focus="aprs" data-what="the APRS window (144.390 MHz)"></script>
+<script src="/api/region.js"></script>
+<script src="aprs.js?v=6"></script>
+<script src="focus.js?v=2" data-focus="aprs" data-what="the APRS window"></script>
 <script src="spectheme.js?v=3"></script>
 <script src="minispec.js?v=14"></script>
 </body>

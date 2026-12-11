@@ -66,6 +66,7 @@ permissions (Input Monitoring, LaunchServices).
 | `rxapp/jobs.py`, `monitor.py` | Band scanner, recorder, scheduled scans and watches |
 | `rxapp/ft8.py`, `wspr.py`, `cw.py`, `sstvmon.py` | Server-side digital-mode monitors (cw.py: its own Morse skimmer) |
 | `rxapp/broadcast.py`, `ssb.py`, `adsb.py`, `ais.py`, `aprs.py` | Station lists, EiBi, feeds |
+| `rxapp/region.py` | Regional frequencies (`us` / `iaru1`: APRS, band plans, rasters, SSTV, 60 m, TV); pages read them from `/api/region.js`. Use it rather than a US value |
 | `rxapp/incidents.py`, `junctions.py`, `places.py` | Public-safety incidents: type, place, grouping, redaction; highway-junction table (`rxapp/data/junctions.json`, from OpenStreetMap); towns |
 | `rxapp/supervisor.py` | Restarts radiod, recreates channels |
 | `voice_session.py` | Window rotation, carrier detection, transcription; heals after an rxapp restart |
