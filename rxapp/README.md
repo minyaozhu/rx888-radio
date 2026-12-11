@@ -580,7 +580,9 @@ centred on the IF (complex float, ±3.2 MHz filter). From there, one process eac
   elsewhere (Radio page tuning, a scan, a channel outside the window) or a voice focus change stops the TV first
   (`Radio.on_takeover` → `Tv.taken_over`), leaves the focus to that tab, and the TV page says "stopped: another
   tab took the tuner". Only a station search refuses (409/400) until it finishes. Spectrum sweeps wait while
-  the TV holds the tuner. TV also lets go when it gives up after 5 demodulator restarts.
+  the TV holds the tuner. TV also lets go when it gives up after 5 demodulator restarts. So the TV page has no
+  "Switch receiver here" button: a line under the title says who has the receiver ("on airband windows · Watch or
+  Find stations takes it", or "held by the TV · Stop gives it back to airband windows"; `/api/tv` `receiver`).
 - **The IQ.** `tv_iq.py` receives radiod's RTP itself rather than through `pcmrecord -c`: after lost packets
   pcmrecord could leave the IQ shifted by part of a sample, and the demodulator then never locked again (100%
   errors until restarted). tv_iq fills a gap in the RTP timestamps (which count complex samples) with that many

@@ -1455,7 +1455,12 @@ class TvScan(BaseModel):
 
 @app.get("/api/tv")
 async def tv_info():
-    return S.tv.info()
+    """The TV's state, plus who has the receiver: the page's "Receiver: ..." line (the TV takes it on Watch / Find
+    stations and gives it back on Stop, so the page has no "switch receiver here" button)."""
+    focus = _focus_now()
+    rx = {"held": S.tv.held, "focus": focus, "label": focus_label(focus),
+          "returns_to": focus_label(S.tv.prev_focus) if S.tv.held else None}
+    return {**S.tv.info(), "receiver": rx}
 
 
 @app.get("/api/tv/spectrum")

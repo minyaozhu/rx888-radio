@@ -2587,6 +2587,23 @@ def test_tv_api_serves_only_its_own_files(tmp_path, monkeypatch):
     assert c.get("/api/tv/recordings").json() == []
 
 
+def test_tv_page_says_who_has_the_receiver(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from rxapp import server
+    from rxapp.tv import Tv
+    tv = Tv(SimpleNamespace(), SimpleNamespace(), tmp_path, get_focus=lambda: None, set_focus=lambda f: None)
+    monkeypatch.setattr(server.S, "tv", tv, raising=False)
+    monkeypatch.setattr(server, "FOCUS_FILE", tmp_path / "voice_control.json")
+    server.FOCUS_FILE.write_text('{"focus": "air"}')
+    c = TestClient(server.app, client=("127.0.0.1", 50000))
+    rx = c.get("/api/tv").json()["receiver"]
+    assert rx == {"held": False, "focus": "air", "label": "airband windows", "returns_to": None}
+    tv.held, tv.prev_focus = True, "air"                    # watching: the session paused, airband gets it back
+    server.FOCUS_FILE.write_text('{"focus": "pause"}')
+    rx = c.get("/api/tv").json()["receiver"]
+    assert rx["held"] and rx["focus"] == "pause" and rx["returns_to"] == "airband windows"
+
+
 def test_tv_iq_keeps_samples_aligned_across_lost_packets():
     import struct
     import numpy as np
