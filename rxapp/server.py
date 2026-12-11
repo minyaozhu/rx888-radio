@@ -233,7 +233,7 @@ async def info():
 
 # ---------------------------------------------------------------- region (rxapp/region.py)
 class RegionPick(BaseModel):
-    region: Optional[str] = None        # us | iaru1
+    region: Optional[str] = None        # a key of rxapp/region.py REGIONS: us, ca, iaru1, uk, iaru2, iaru3, au, ...
     qth: Optional[str] = None           # the receiver's Maidenhead locator (as on the FT8 page)
 
 
@@ -1201,7 +1201,7 @@ async def fm_stereo_probe_stream(body: StereoProbe):
 async def _fm_stereo_run(body: StereoProbe, emit=None):
     if S.radio.band != "vhf":
         raise HTTPException(409, "FM is on the VHF tuner; switch the input to VHF first")
-    freqs = sorted({round(f / 1e5) * 1e5 for f in body.freqs_hz if 87.5e6 <= f <= 108.1e6})[:60]
+    freqs = sorted({round(f / 1e5) * 1e5 for f in body.freqs_hz if REGION.fm[0] - 0.1e6 <= f <= REGION.fm[1] + 0.2e6})[:60]
     use = 2 * WINDOW_HZ * 0.85                     # stay clear of the tuner window's edges
     groups, i = [], 0
     while i < len(freqs):

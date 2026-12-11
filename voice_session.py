@@ -101,9 +101,15 @@ class Profile:
 
 
 # Airband AM on the region's raster: 25 kHz in the US, 8.33 kHz (25 / 3: every 25 kHz channel is on it too) in
-# Europe (rxapp/region.py)
-AIR = Profile("air", "am", REGION.air_grid_hz, 3, 3, 10.0, 0.0, ((118.0e6, 136.975e6),), ATC_PROMPT, "AIR", False,
-              min_frames=2)
+# Europe (rxapp/region.py). The spill and wide-signal spans stay 75 kHz whatever the raster (3 points on the
+# 25 kHz grid, 9 on the 8.33 one), so a carrier's spill is judged the same way in both.
+# Known limit of the 8.33 grid: an offset carrier on a 25 kHz channel (climax, remote transmitters +-5 / +-7.5
+# kHz off, on en-route sectors) is 0.8 kHz from the next 8.33 point, finer than the 2 kHz bins tell apart, so it
+# opens there. On US traffic (Dec 2026) about half the channels opened on 8.33-only points, nearly all one step
+# from a busy 25 kHz channel; how it does on real European 8.33 traffic is untested.
+_AIR_SPAN = round(75e3 / REGION.air_grid_hz)
+AIR = Profile("air", "am", REGION.air_grid_hz, _AIR_SPAN, _AIR_SPAN, 10.0, 0.0, ((118.0e6, 136.975e6),), ATC_PROMPT,
+              "AIR", False, min_frames=2)
 # Public-safety FM: 12.5 kHz channels on a 2.5 kHz raster (154.0025, 158.4375; 42.500, 42.280).
 # A voice FM signal lights ~4-5 grid points, so "wide" needs much more; NOAA weather (162.4-162.55) excluded.
 # The 2.5 kHz grid means ~3,300 points per window: single-frame noise peaks would open dozens of channels

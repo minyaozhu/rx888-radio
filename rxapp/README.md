@@ -26,7 +26,8 @@ or the SoapySDDC scripts.
 ### Region
 
 rxapp started as a San Francisco Bay Area receiver. The frequencies that depend on where you are follow a
-**region** setting (`rxapp/region.py`): `us` (the default) or `iaru1` (Europe, Africa, Middle East). Pick it in
+**region** setting (`rxapp/region.py`): the three ITU / IARU regions, and the countries whose values differ most
+from their region's. `us` is the default. Pick it in
 **⚙ Settings** in the top bar (with the *Home* locator), or set `"region": "iaru1"` in `rxapp_data/settings.json`,
 or `RXAPP_REGION=iaru1` (wins over both; the panel then shows the region greyed out). It is read when rxapp and
 `voice_session.py` start, so restart both after a change: the panel says so until then. `GET /api/region` says
@@ -46,6 +47,21 @@ either. A new locator shows on the maps when a page reloads; one that moves the 
 | 60 m | the five US channels (SSB list) | 5351.5–5366.5 kHz (WRC-15), searched as a band on the SSB page; WSPR dial 5.3647 MHz |
 | SSTV calling | 80 m 3.845, 40 m 7.171 MHz | 80 m 3.735, 40 m 7.165 MHz |
 | TV | ATSC 1.0 | not available: DVB-T / DVB-T2 isn't decoded (the TV page says so) |
+
+The other profiles start from one of those two and change what differs:
+
+| Region | Starts from | Differs |
+|---|---|---|
+| `ca` Canada | `us` | 70 cm 430–450 MHz (Weatheradio Canada is on the NOAA channels; ATSC TV) |
+| `iaru2` Americas outside the US and Canada | `us` | FRS, no NOAA, FM 88–108 MHz on 100 kHz, IARU Region 2 phone segments, 60 m WRC-15 band, no ATSC (APRS: 144.390 in most countries; Brazil 145.570, Argentina 144.930) |
+| `uk` United Kingdom | `iaru1` | (its own profile, for UK-specific values as they come up) |
+| `iaru3` Asia-Pacific | `iaru1` | APRS 144.390, 2 m 144–148 MHz, 25 kHz airband, IARU Region 3 phone segments |
+| `au` Australia | `iaru3` | APRS 145.175, UHF CB 476.425–477.400 MHz, 70 cm 420–450, AM 531–1701 kHz, WIA phone segments |
+| `nz` New Zealand | `au` | APRS 144.575, PRS (UHF CB), 70 cm 430–440, AM 531–1611 kHz |
+| `jp` Japan | `iaru3` | APRS 144.660, FM 76–95 MHz, 2 m 144–146, licence-free radios 421.5–422.3 MHz, the narrow JA phone allocations, no 60 m |
+| `cn` China | `iaru3` | APRS 144.640, licence-free radios 409.75–409.99 MHz, 40 m to 7.2 MHz, no 60 m |
+
+Only `us` and `ca` have a TV the TV page can decode (ATSC); 8.33 kHz airband spacing is `iaru1` and `uk`.
 
 Pages get these from `/api/region.js` (sets `window.REGION` before their own scripts run). The maps (APRS,
 airband, public safety, maritime, P25 summary) and the ADS-B position reference and adsb.fi circle follow the

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Regional radio conventions: what differs between the US (ITU Region 2) and Europe (IARU Region 1).
+"""Regional radio conventions: what differs between countries and ITU / IARU regions.
 
 rxapp started as a San Francisco Bay Area receiver, so frequencies like APRS on 144.390 MHz were fixed. The
 region setting picks the values that depend on where the receiver is:
@@ -10,6 +10,14 @@ region setting picks the values that depend on where the receiver is:
     iaru1  APRS 144.800, 2 m 144-146, 70 cm 430-440, PMR446, no NOAA, 8.33 kHz airband,
            AM broadcast 531-1602 kHz on 9 kHz, FM broadcast 87.5-108.0 on 100 kHz, 60 m 5351.5-5366.5 kHz
            (WRC-15), the Region 1 phone segments, SSTV 80 m 3.735 / 40 m 7.165, no ATSC (DVB-T isn't decoded)
+    ca     as the US; 70 cm 430-450
+    iaru2  the Americas outside the US and Canada: APRS 144.390, FRS, FM on 100 kHz, WRC-15 60 m, no NOAA, no ATSC
+    uk     as Region 1
+    iaru3  Asia-Pacific: APRS 144.390, 2 m 144-148, PMR446, AM on 9 kHz, FM on 100 kHz, 25 kHz airband
+    au     APRS 145.175, UHF CB 476-477 MHz, 70 cm 420-450, AM 531-1701 kHz
+    nz     APRS 144.575, PRS 476-477 MHz
+    jp     APRS 144.660, FM 76-95 MHz, licence-free 421-422 MHz radios, 2 m 144-146, no 60 m
+    cn     APRS 144.640, licence-free 409 MHz radios, no 60 m
 
 Set with "region" in rxapp_data/settings.json or RXAPP_REGION (the environment wins); read once at start, so
 rxapp and voice_session.py need a restart after a change. Things specific to one site (the Bay's airband
@@ -23,7 +31,7 @@ import json
 import math
 import os
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 from .config import CONFIG
@@ -82,9 +90,54 @@ IARU1 = Region(
     sstv=(("80m", 3.735e6, "lsb"), ("40m", 7.165e6, "lsb"), ("20m", 14.230e6, "usb"),
           ("20m-alt", 14.233e6, "usb"), ("15m", 21.340e6, "usb"), ("10m", 28.680e6, "usb")),
     wspr_60m_hz=5.3647e6, tv=None,
-    notes=("TV: the TV page decodes ATSC 1.0 (North America); DVB-T / DVB-T2 isn't supported.",))
+    notes=("TV: the TV page decodes ATSC 1.0 (North America, South Korea); DVB-T / DVB-T2 isn't supported.",))
 
-REGIONS: Dict[str, Region] = {r.name: r for r in (US, IARU1)}
+# ---- the rest of the world: the three ITU / IARU regions as defaults, and the countries that differ most from
+# theirs. Where a country's value isn't listed it is its region's.
+_SSTV_INTL = (("80m", 3.735e6, "lsb"), ("40m", 7.165e6, "lsb"), ("20m", 14.230e6, "usb"), ("20m-alt", 14.233e6, "usb"),
+              ("15m", 21.340e6, "usb"), ("10m", 28.680e6, "usb"))
+_WRC15 = (5.354e6, 5.366e6)                          # 60 m, WRC-15 5351.5-5366.5 kHz: the phone part
+_NO_TV = ("TV: the TV page decodes ATSC 1.0 (North America, South Korea); DVB-T, ISDB-T and DTMB aren't supported.",)
+
+# Region 2 outside the US and Canada (Latin America, Caribbean): APRS mostly 144.390 (Brazil 145.570, Argentina
+# 144.930), FM on 100 kHz, the IARU Region 2 band plan; TV mostly ISDB-T
+IARU2 = replace(US, name="iaru2", label="Americas outside the US and Canada (IARU Region 2)",
+                band_70cm=(430e6, 440e6), personal=(462e6, 468e6, "FRS"), weather_hz=(),
+                fm=(88.0e6, 108.0e6, 100e3),
+                phone={"160m": (1.843e6, 2.0e6), "80m": (3.6e6, 4.0e6), "40m": (7.05e6, 7.3e6), "20m": (14.15e6, 14.35e6),
+                       "17m": (18.111e6, 18.168e6), "15m": (21.15e6, 21.45e6), "12m": (24.931e6, 24.99e6), "10m": (28.3e6, 29.3e6)},
+                sixty_channels=(), sixty_segment=_WRC15, wspr_60m_hz=5.3647e6, tv=None, notes=_NO_TV)
+# Canada: as the US (APRS, FRS / GMRS, Weatheradio Canada on the NOAA channels, ATSC, the same 60 m channels),
+# 70 cm 430-450
+CA = replace(US, name="ca", label="Canada", band_70cm=(430e6, 450e6),
+             sixty_channels=tuple((k, "Canadian amateur 60 m channel") for k, _ in US.sixty_channels))
+# Region 3 (Asia-Pacific): APRS mostly 144.390, PMR446 in many countries, the IARU Region 3 band plan
+IARU3 = replace(IARU1, name="iaru3", label="Asia-Pacific (IARU Region 3)", aprs_hz=144.390e6,
+                band_2m=(144e6, 148e6), air_grid_hz=25e3, mw=(531e3, 1602e3, 9e3),
+                phone={"160m": (1.843e6, 2.0e6), "80m": (3.6e6, 3.9e6), "40m": (7.06e6, 7.3e6), "20m": (14.15e6, 14.35e6),
+                       "17m": (18.111e6, 18.168e6), "15m": (21.15e6, 21.45e6), "12m": (24.931e6, 24.99e6), "10m": (28.3e6, 29.3e6)},
+                notes=_NO_TV)
+AU = replace(IARU3, name="au", label="Australia", aprs_hz=145.175e6, band_70cm=(420e6, 450e6),
+             personal=(476.425e6, 477.4e6, "UHF CB"), mw=(531e3, 1701e3, 9e3), fm=(87.6e6, 107.9e6, 100e3),
+             phone={"160m": (1.843e6, 1.875e6), "80m": (3.6e6, 3.8e6), "40m": (7.075e6, 7.3e6), "20m": (14.15e6, 14.35e6),
+                    "17m": (18.111e6, 18.168e6), "15m": (21.15e6, 21.45e6), "12m": (24.931e6, 24.99e6), "10m": (28.3e6, 29.3e6)})
+NZ = replace(AU, name="nz", label="New Zealand", aprs_hz=144.575e6, band_70cm=(430e6, 440e6),
+             personal=(476.425e6, 477.4e6, "PRS (UHF CB)"), mw=(531e3, 1611e3, 9e3), fm=(88.0e6, 108.0e6, 100e3),
+             phone={**AU.phone, "160m": (1.843e6, 1.95e6), "80m": (3.6e6, 3.9e6)})
+# Japan: FM 76-95 MHz, APRS 144.660, 2 m 144-146, licence-free "tokutei shōdenryoku" radios at 421-422 / 440 MHz;
+# narrow, scattered HF phone allocations; no 60 m; ISDB-T TV
+JP = replace(IARU3, name="jp", label="Japan", aprs_hz=144.660e6, band_2m=(144e6, 146e6),
+             personal=(421.5e6, 422.3e6, "Licence-free (tokutei shōdenryoku)"), fm=(76.0e6, 95.0e6, 100e3),
+             phone={"160m": (1.9075e6, 1.9125e6), "80m": (3.535e6, 3.575e6), "40m": (7.06e6, 7.2e6), "20m": (14.15e6, 14.35e6),
+                    "17m": (18.111e6, 18.168e6), "15m": (21.15e6, 21.45e6), "12m": (24.931e6, 24.99e6), "10m": (28.3e6, 29.3e6)},
+             sixty_segment=None)
+# China: APRS 144.640, licence-free radios at 409.75-409.99 MHz, 40 m to 7.2, no 60 m; DTMB TV
+CN = replace(IARU3, name="cn", label="China", aprs_hz=144.640e6, personal=(409.75e6, 409.99e6, "Licence-free 409 MHz"),
+             fm=(87.5e6, 108.0e6, 100e3), phone={**IARU3.phone, "40m": (7.06e6, 7.2e6)}, sixty_segment=None)
+# United Kingdom: Region 1, with its own 60 m allocation (the WRC-15 part is the one shared with everyone)
+UK = replace(IARU1, name="uk", label="United Kingdom", notes=_NO_TV)
+
+REGIONS: Dict[str, Region] = {r.name: r for r in (US, CA, IARU2, IARU1, UK, IARU3, AU, NZ, JP, CN)}
 
 
 def load(path=None) -> Region:

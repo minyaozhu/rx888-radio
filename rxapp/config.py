@@ -92,7 +92,7 @@ class Runtime:
         self.cw_bands = d.get("cw_bands")            # None = CW skimmer off
         self.sstv_on = bool(d.get("sstv_on", False))
         self.qth = d.get("qth", "CM87")              # receiver's Maidenhead locator (FT8 map, distances)
-        self.region = d.get("region", "us")          # us | iaru1: regional frequencies (rxapp/region.py, read at start)
+        self.region = d.get("region", "us")          # us, iaru1, jp, ...: regional frequencies (rxapp/region.py, read at start)
         self.adsb_feed = bool(d.get("adsb_feed", True))      # aircraft from the adsb.fi online feed (else only our own)
         self.ssb_transcribe = bool(d.get("ssb_transcribe", True))   # transcribe what the SSB Voice page plays
         self.stats_reset = dict(d.get("stats_reset") or {})        # page -> time its counts start from (web/statsreset.js)

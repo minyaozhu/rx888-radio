@@ -165,7 +165,7 @@ $('scan').addEventListener('click', async () => {
         draw();
       });
     } else {
-      await ensureInput(sec, 98e6, true);
+      await ensureInput(sec, (BC.fm[0] + BC.fm[1]) / 2, true);
       const what = sec === 'fm' ? `scanning ${BC.fm[0] / 1e6}–${BC.fm[1] / 1e6} MHz (the tuner steps across the band, ~25 s)`
         : `scanning ${BC.mw[0] / 1e3}–${BC.mw[1] / 1e3} kHz`;
       const H = S.hits[sec] = {};

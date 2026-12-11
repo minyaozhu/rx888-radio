@@ -13,7 +13,7 @@ const PANEL_PRESETS = [
   {lo: 0, hi: 2e6, label: '0–2 MHz (LF / MW)'},
   {lo: 2e6, hi: 30e6, label: '2–30 MHz (HF)'},
   {lo: 26.96e6, hi: 27.41e6, label: 'CB'},
-  {lo: RG.fm[2] < 200e3 ? 87.5e6 : 88e6, hi: 108e6, label: 'FM broadcast'},
+  {lo: RG.fm[2] < 200e3 ? Math.min(87.5e6, RG.fm[0] - 0.4e6) : 88e6, hi: Math.max(108e6, RG.fm[1] + 0.1e6), label: 'FM broadcast'},   // Japan: 76-95 MHz
   {lo: 118e6, hi: 137e6, label: 'Airband'},
   {lo: RG.band_2m[0], hi: RG.band_2m[1], label: '2 m'},
   {lo: 150e6, hi: 174e6, label: 'VHF-high (public safety, marine)'},
@@ -414,7 +414,7 @@ const HF_PLAN = [
   [17.48e6, 17.9e6, 'am'], [21.45e6, 21.85e6, 'am'], [25.67e6, 26.1e6, 'am'],   // shortwave broadcast
 ];
 function modeFor(f, band) {
-  if (band === 'vhf') return f >= 87.5e6 && f < 108e6 ? 'wfm' : f >= 108e6 && f < 137e6 ? 'am' : 'nfm';
+  if (band === 'vhf') return f >= Math.min(87.5e6, RG.fm[0] - 0.1e6) && f < 108e6 ? 'wfm' : f >= 108e6 && f < 137e6 ? 'am' : 'nfm';
   const plan = HF_PLAN.find(([lo, hi]) => f >= lo && f <= hi);
   if (plan) return plan[2];
   const m = current() && current().mode;

@@ -328,10 +328,12 @@ tPoll(); setInterval(tPoll, 3000); setInterval(beat, 4000);
 
 // the spectrum tile (minispec.js): around the channel playing; nothing playing: the section's range (Amateur:
 // 160-10 m, each band a segment; other sections: the span of their channels)
-// (Europe, IARU Region 1: 80 m ends at 3.8 MHz, 40 m at 7.2, and 60 m is 5351.5-5366.5 kHz: window.REGION)
-const EU = !!(window.REGION && REGION.name === 'iaru1');
-const SSB_CONTEXT = [[1.8e6, 2e6, '160 m'], [3.5e6, EU ? 3.8e6 : 4e6, '80 m'], EU ? [5.3515e6, 5.3665e6, '60 m'] : [5.25e6, 5.45e6, '60 m'],
-  [7e6, EU ? 7.2e6 : 7.3e6, '40 m'], [14e6, 14.35e6, '20 m'],
+// (the region's band edges, window.REGION: 80 m ends at 3.8 MHz in Europe, 40 m at 7.2; 60 m is the WRC-15 band
+// where there are no US channels, and absent where there is no 60 m at all)
+const RGN = window.REGION || {phone: {'80m': [3.6e6, 4e6], '40m': [7.125e6, 7.3e6]}, sixty_channels: [1], sixty_segment: null};
+const SSB_CONTEXT = [[1.8e6, 2e6, '160 m'], [3.5e6, RGN.phone['80m'][1], '80 m'],
+  ...(RGN.sixty_segment ? [[5.3515e6, 5.3665e6, '60 m']] : RGN.sixty_channels.length ? [[5.25e6, 5.45e6, '60 m']] : []),
+  [7e6, RGN.phone['40m'][1], '40 m'], [14e6, 14.35e6, '20 m'],
   [18.068e6, 18.168e6, '17 m'], [21e6, 21.45e6, '15 m'], [24.89e6, 24.99e6, '12 m'], [28e6, 29.7e6, '10 m']];
 // listening: on an amateur band, the whole amateur range (160-10 m, each band a segment, the channel's lit);
 // elsewhere 300 kHz around it. The channel shaded; zoom: its passband.

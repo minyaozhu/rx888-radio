@@ -65,7 +65,7 @@ CHANNELS = [
 ]
 GROUPS = {"ham": "Amateur", "air": "Aviation", "mil": "Military", "marine": "Marine"}
 # amateur phone segments the scanner can search (scanner band name, label, sideband)
-HAM_BANDS = [("160m", "160 m", "lsb"), ("80m", "80 / 75 m" if REGION.name == "us" else "80 m", "lsb"),
+HAM_BANDS = [("160m", "160 m", "lsb"), ("80m", "80 / 75 m" if REGION.phone["80m"][1] >= 3.95e6 else "80 m", "lsb"),
              *([("60m-ham", "60 m", "usb")] if REGION.sixty_segment else []), ("40m", "40 m", "lsb"),
              ("20m", "20 m", "usb"), ("17m", "17 m", "usb"), ("15m", "15 m", "usb"), ("12m", "12 m", "usb"),
              ("10m", "10 m", "usb")]

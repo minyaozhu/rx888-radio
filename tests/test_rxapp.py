@@ -2843,6 +2843,24 @@ def test_region_values_differ_where_the_band_plans_do():
     assert IARU1.tv is None and US.tv == "atsc"
 
 
+def test_every_region_is_complete_and_the_countries_differ_where_they_should():
+    from rxapp.region import REGIONS
+    assert {"us", "ca", "iaru1", "uk", "iaru2", "iaru3", "au", "nz", "jp", "cn"} <= set(REGIONS)
+    for r in REGIONS.values():
+        assert r.band_2m[0] == 144e6 and r.band_2m[0] <= r.aprs_hz <= r.band_2m[1], r.name     # APRS inside 2 m
+        assert r.fm[0] < r.fm[1] and r.mw[0] < r.mw[1] and r.personal[0] < r.personal[1], r.name
+        assert set(r.phone) == {"160m", "80m", "40m", "20m", "17m", "15m", "12m", "10m"}, r.name
+        assert all(lo < hi for lo, hi in r.phone.values()), r.name
+        assert not (r.sixty_channels and r.sixty_segment), r.name                              # one or the other
+    aprs = {k: REGIONS[k].aprs_hz / 1e6 for k in ("us", "ca", "iaru1", "uk", "au", "nz", "jp", "cn")}
+    assert aprs == {"us": 144.39, "ca": 144.39, "iaru1": 144.8, "uk": 144.8, "au": 145.175, "nz": 144.575,
+                    "jp": 144.66, "cn": 144.64}
+    assert REGIONS["jp"].fm[:2] == (76e6, 95e6) and not REGIONS["jp"].sixty_segment         # Japan: FM 76-95, no 60 m
+    assert REGIONS["ca"].weather_hz == REGIONS["us"].weather_hz and REGIONS["ca"].tv == "atsc"
+    assert [r.name for r in REGIONS.values() if r.tv] == ["us", "ca"]
+    assert [r.name for r in REGIONS.values() if r.air_grid_hz < 25e3] == ["iaru1", "uk"]     # 8.33 kHz: Europe
+
+
 def test_maps_and_adsb_stay_on_the_bay_for_a_bay_locator_and_follow_one_elsewhere():
     from rxapp.region import centre, grid_ll, info, US
     bay = (37.6, -122.2)
@@ -2897,7 +2915,7 @@ def test_region_api_saves_the_choice_for_the_next_start(tmp_path, monkeypatch):
     monkeypatch.delenv("RXAPP_REGION", raising=False)
     c = TestClient(server.app, client=("127.0.0.1", 50000))
     now = c.get("/api/region").json()
-    assert now["name"] == server.REGION.name and not now["restart"] and set(now["regions"]) == {"us", "iaru1"}
+    assert now["name"] == server.REGION.name and not now["restart"] and {"us", "iaru1", "iaru2", "iaru3", "jp"} <= set(now["regions"])
     other = "iaru1" if server.REGION.name == "us" else "us"
     r = c.post("/api/region", json={"region": other}).json()
     assert r["saved"] == other and r["next"] == other and r["restart"] and r["name"] == server.REGION.name
