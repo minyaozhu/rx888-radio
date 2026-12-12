@@ -243,7 +243,13 @@ class Audio:
 def looks_digital(a: np.ndarray, rate: int) -> bool:
     """FM-demodulated P25/DMR/NXDN: a continuous, noise-like signal with a steady level, unlike speech,
     whose level rises and falls with syllables. Heuristic: steady 20 ms power (low variation) AND a flat
-    spectrum in the 300-2400 Hz band where the symbols sit."""
+    spectrum in the 300-2400 Hz band where the symbols sit.
+
+    The spectrum is averaged over 40 ms segments (Welch): one FFT of the whole clip resolves the 33 Hz comb a
+    DMR repeater puts out (sync words and idle bursts sent again every 30 ms slot), which scores as tonal, and
+    two thirds of the Bay's 150-154 MHz DMR traffic passed as "voice" with no speech (Dec 2026). Measured on
+    saved clips: speech 0 of 400 above 0.6, already-classified digital 97%, the missed DMR 0.73-0.98."""
+    from scipy.signal import welch
     x = a.astype(np.float64)
     x = x - x.mean()
     n = int(0.02 * rate)
@@ -253,11 +259,10 @@ def looks_digital(a: np.ndarray, rate: int) -> bool:
     p = np.sqrt((frames ** 2).mean(1))
     p = p[len(p) // 10: -len(p) // 10 or None]           # skip key-up and key-down
     cv = p.std() / (p.mean() + 1e-9)
-    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
-    f = np.fft.rfftfreq(len(x), 1 / rate)
+    f, spec = welch(x, rate, nperseg=int(0.04 * rate))
     band = spec[(f >= 300) & (f <= 2400)] + 1e-12
     flat = np.exp(np.log(band).mean()) / band.mean()       # 1 = white, ~0 = tonal / formants
-    return cv < 0.3 and flat > 0.3
+    return cv < 0.3 and flat > 0.6
 
 
 

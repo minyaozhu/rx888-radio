@@ -481,9 +481,23 @@ def _p25_like(rate, seconds, rng):
     return (x / np.abs(x).max() * 8000).astype("<i2")
 
 
-def test_digital_detector_separates_p25_from_speech():
+def _dmr_repeater_like(rate, seconds, rng):
+    """A DMR repeater: 4800 baud, the same 60 ms of bursts (sync words, idle data) over and over with some of
+    each changing: a 33 Hz comb in the spectrum."""
+    from scipy.signal import lfilter, firwin
+    n = int(4800 * seconds)
+    sym = np.tile(rng.choice([-3, -1, 1, 3], 288), n // 288 + 1)[:n]
+    fresh = rng.random(n) < 0.3
+    sym[fresh] = rng.choice([-3, -1, 1, 3], fresh.sum())
+    x = np.repeat(sym, rate // 4800 + 1)[: int(rate * seconds)].astype(float)
+    x = lfilter(firwin(63, 2400, fs=rate), 1, x)
+    return (x / np.abs(x).max() * 8000).astype("<i2")
+
+
+def test_digital_detector_separates_p25_and_dmr_from_speech():
     rng = np.random.default_rng(7)
     assert vs.looks_digital(_p25_like(24000, 3, rng), 24000)
+    assert vs.looks_digital(_dmr_repeater_like(24000, 6, rng), 24000)
     assert not vs.looks_digital(_speech_like(24000, 3, rng), 24000)
 
 

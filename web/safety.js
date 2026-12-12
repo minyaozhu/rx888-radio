@@ -199,11 +199,15 @@ function wantedSsrc() {
   if (cur && on.length && curShare < CUT_IN[0] && speechShare(on[0]) >= CUT_IN[1]) {         // dispatch beats chatter
     audio.lastKey = Date.now(); return ch[on[0]];
   }
-  if (cur && keyedNear(cur, keyed)) { audio.lastKey = Date.now(); return audio.ssrc; }       // still talking
-  if (cur && Date.now() - audio.lastKey < HANG_MS) return audio.ssrc;                         // a pause in the exchange
+  // A channel without words isn't followed, nor stayed on: most of the strong 150-154 MHz signals here are DMR
+  // repeaters, which an FM receiver plays as a steady buzz. Better quiet until someone talks.
+  const curOk = cur && curShare >= SPEECH_MIN;
+  if (curOk && keyedNear(cur, keyed)) { audio.lastKey = Date.now(); return audio.ssrc; }     // still talking
+  if (curOk && Date.now() - audio.lastKey < HANG_MS) return audio.ssrc;                       // a pause in the exchange
   if (on.length) { audio.lastKey = Date.now(); return ch[on[0]]; }
-  if (audio.ssrc && cur) return audio.ssrc;                                                   // nothing worth hearing: stay
-  const best = Object.keys(ch).sort((a, b) => speechShare(b) - speechShare(a))[0];          // starting: the most talkative
+  if (curOk) return audio.ssrc;                                                               // nothing worth hearing: stay
+  const best = Object.keys(ch).filter((f) => speechShare(f) >= SPEECH_MIN)
+    .sort((a, b) => speechShare(b) - speechShare(a))[0];                                      // starting: the most talkative
   return best ? ch[best] : null;
 }
 // When the page moves to a channel that has just keyed up, the first second or two is already over (it
@@ -270,7 +274,7 @@ function followTick() {
   trackKeys();
   if (!audio.on || $('chan').value !== 'follow') return;
   const want = wantedSsrc();
-  if (want && want !== audio.ssrc) { connect(want, keyStart(want)); drawChans(); }
+  if (want !== audio.ssrc) { connect(want, want ? keyStart(want) : null); drawChans(); }
 }
 setInterval(async () => {
   if (!audio.on || $('chan').value !== 'follow' || !S.session) return;
@@ -285,7 +289,8 @@ function drawChans() {
   setOptions($('chan'), '<option value="follow">Follow activity</option>' + freqs.map((f) => `<option value="${f}">${esc(chName(+f))}</option>`).join(''));
   if (!$('chan').value) $('chan').value = 'follow';
   const cur = freqOf(audio.ssrc);
-  $('now').textContent = audio.on && cur ? `playing ${mhz(+cur)}${keyed[cur] != null ? ' · on air' : ''}` : '';
+  $('now').textContent = !audio.on ? '' : cur ? `playing ${mhz(+cur)}${keyed[cur] != null ? ' · on air' : ''}`
+    : $('chan').value === 'follow' ? 'waiting for a channel with speech (digital ones are skipped)' : '';
   $('chans').innerHTML = freqs.map((f) => `<li data-f="${f}" class="${keyed[f] != null ? 'on' : ''} ${ch[f] === audio.ssrc && audio.on ? 'sel' : ''}">
       <b>${mhz(+f)}</b>${psLabel(+f) ? ' ' + esc(psLabel(+f)) : ''} · ${counts[f] || 0}${keyed[f] != null ? ' · ON AIR' : ''}</li>`).join('')
     || `<li>${S.status.listening === false ? `not listening to ${SVC === 'safety' ? 'public safety' : 'UHF'} right now` : 'no channels yet'}</li>`;

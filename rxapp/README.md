@@ -278,8 +278,10 @@ session's FM channels (safety, UHF, marine, APRS) now ask for a 3 / 1 dB squelch
   a carrier must hold for 3 spectrum frames (single-frame noise peaks opened dozens of channels a minute
   without this); neighbouring grid points that tie on one peak resolve to one; a carrier within 25 kHz of one
   10 dB stronger is its sideband; and a carrier within 6 kHz of a known channel is that channel.
-- **Digital** (P25/DMR/NXDN) transmissions are recognised by a steady level and a flat spectrum, logged as
-  digital and not transcribed. Nothing is decoded.
+- **Digital** (P25/DMR/NXDN) transmissions are recognised by a steady level and a flat spectrum (averaged
+  over 40 ms segments, so a DMR repeater's 30 ms slot pattern doesn't read as tonal), logged as digital and not
+  transcribed. Nothing is decoded. Most of the strongest VHF-high signals here are DMR repeaters (150.8975,
+  151.67, 151.9775, 153.47 MHz): an FM receiver plays them as a steady buzz.
 - **Transcription** as for airband, with a police/CHP vocabulary hint (10-codes, 11-codes, highways).
 - **Incidents** (`rxapp/incidents.py`, `GET /api/safety/incidents`). Transmissions are grouped into incidents,
   each with a type, a place, the units on it, a state and a timeline:
@@ -311,7 +313,8 @@ session's FM channels (safety, UHF, marine, APRS) now ask for a 3 / 1 dB squelch
   transmission with its unit, status, type and place, and a play button.
 - **The page** (`safety.html`): live transcript with radio codes explained on hover (common meanings; agencies
   differ), filters by channel and text, a play button on every line (and *play on* to carry on through the
-  next transmissions), Listen with Follow activity, a per-channel timeline (voice / digital / no speech), the
+  next transmissions), Listen with Follow activity (which skips channels without speech, so it stays quiet rather than play a
+  digital channel's buzz), a per-channel timeline (voice / digital / no speech), the
   incidents, and the codes heard. It says when the receiver is away on another window.
 - **Retention: 7 days.** The session deletes public-safety recordings and transcript lines older than 7 days
   every hour. They stay in `rxapp_data/` (not in git).
