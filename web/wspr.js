@@ -88,6 +88,7 @@ async function refresh() {
   try {
     S.info = await api('/api/wspr');
     S.home = gridLL(S.info.qth);
+    if (window.hfListen) hfListen.setBands(S.info.bands);
     S.spots = await api(`/api/wspr/spots?since=${Date.now() / 1000 - 24 * 3600}&limit=20000`);
     const bands = [...new Set(S.spots.map((s) => s.band))].sort((a, b) => BANDS.indexOf(a) - BANDS.indexOf(b));
     const prev = $('band').value;

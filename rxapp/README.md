@@ -139,6 +139,13 @@ corrected for radiod's ~0.3 s filter delay; measured decode `dt` is centred on 0
 clock must be right (macOS keeps it NTP-synced). `score` is ft8_lib's rough SNR estimate, not WSJT-X's.
 Decodes are in the `ft8` table of `rxapp_data/rxapp.sqlite`; the audio isn't kept.
 
+**Listen** (FT8, FT4 and WSPR pages, `web/hflisten.js`): pick a band and press Listen to hear its dial
+frequency in USB, the same 3 kHz the decoder gets (FT8's warbling tones every 15 s, WSPR's faint steady tones
+near 1500 Hz); the selected message's *listen to 40m* link does the same for its band. Changing the band while
+listening retunes. It plays alongside the monitors (a separate `listen` channel) and, on the HF input, leaves
+the receiver to whichever page holds it; on VHF it takes the receiver to HF, like the SSB and CW pages. The
+spectrum tile marks the passband being heard. CW has its own Listen (click a signal).
+
 **FT8 Skywatch** (`/ft8.html`, linked from the FT8 tab) shows the decodes like the
 [airband page](https://minyaozhu.github.io/malahit-airband-monitor/): a world map (stations at their grid
 centre, coloured by band; hollow when placed only by callsign prefix; lines from each station to the one

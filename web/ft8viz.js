@@ -386,7 +386,7 @@ function select(r, moveCursor) {
   const s = S.stations.get(r.from_call);
   const where = s ? [s.country, s.grid ? 'grid ' + s.grid : s.approx ? 'position from callsign (approximate)' : null,
     s.dist != null ? `${s.approx ? '~' : ''}${Math.round(s.dist).toLocaleString()} km from ${S.qth}` : null].filter(Boolean).join(' · ') : '';
-  $('dMeta').innerHTML = `${r.band} · ${((r.dial_hz + r.hz) / 1e3).toFixed(3)} kHz · SNR ${r.score.toFixed(0)} · dt ${r.dt.toFixed(1)} s${where ? '<br>' + esc(where) : ''}`;
+  $('dMeta').innerHTML = `${r.band} · ${((r.dial_hz + r.hz) / 1e3).toFixed(3)} kHz · SNR ${r.score.toFixed(0)} · dt ${r.dt.toFixed(1)} s${window.hfListen ? ` · <a href="#" id="dListen" data-band="${esc(r.band)}">listen to ${esc(r.band)}</a>` : ''}${where ? '<br>' + esc(where) : ''}`;
   draw();
 }
 
@@ -434,6 +434,7 @@ function playStep(ts) {
 async function load() {
   const info = await api(API);
   S.info = info;
+  if (window.hfListen) hfListen.setBands(info.bands);
   SLOT = info.slot_sec || SLOT;
   drawMonitor(info);
   S.qth = info.qth || 'CM87';
@@ -499,6 +500,10 @@ async function main() {
     load();
   });
   $('timeline').addEventListener('click', timelineHit);
+  $('dMeta').addEventListener('click', (e) => {
+    if (e.target.id !== 'dListen') return;
+    e.preventDefault(); hfListen.play(e.target.dataset.band);
+  });
   $('farList').addEventListener('click', (e) => { const li = e.target.closest('li[data-call]'); if (li) selectStation(li.dataset.call); });
   $('bandList').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-band]'); if (!li) return;
@@ -521,6 +526,7 @@ main();
 // ------------------------------------------------------------------ monitor on/off (also on the Radio tab for FT8)
 function drawMonitor(info) {
   if (info) S.info = info;
+  if (info && window.hfListen) hfListen.setBands(info.bands);
   const b = $('monBtn'); if (!b || !info) return;
   b.textContent = info.running ? `${PROTO.toUpperCase()} monitor on · Stop` : `Start ${PROTO.toUpperCase()} monitor`;
   b.dataset.running = info.running ? '1' : '';
@@ -538,6 +544,8 @@ if ($('monBtn')) {
 
 // the spectrum tile (minispec.js): every band decoded, low to high, each band's 3 kHz segment shaded (the band
 // picked in the filter stronger); the tile's zoom button looks at the picked band's segment alone
+// the band listened to (hflisten.js): its 3 kHz USB passband
+const listenMark = () => (window.hfListen && hfListen.freq ? [{f: hfListen.freq + 1500, play: true, width: 3000, label: 'listening'}] : []);
 window.miniSpecRange = () => {
   const bands = ((S.info && S.info.bands) || []).slice().sort((a, b) => a.dial_hz - b.dial_hz);
   if (!bands.length) return null;
@@ -545,5 +553,6 @@ window.miniSpecRange = () => {
   const lo = segs[0].lo, hi = segs[segs.length - 1].hi, pad = (hi - lo) * 0.02;
   const pick = bands.find((b) => b.band === S.band);
   return {lo: Math.max(0, lo - pad), hi: hi + pad, label: `${PROTO.toUpperCase()} · ${bands.length} bands · ${(lo / 1e6).toFixed(2)}–${(hi / 1e6).toFixed(2)} MHz`, segs,
-          zoom: pick ? {lo: pick.dial_hz - 200, hi: pick.dial_hz + 3400, label: `${PROTO.toUpperCase()} ${pick.band} · ${(pick.dial_hz / 1e3).toFixed(1)} kHz`, marks: [{f: pick.dial_hz, label: 'dial'}]} : null};
+          marks: listenMark(),
+          zoom: pick ? {lo: pick.dial_hz - 200, hi: pick.dial_hz + 3400, label: `${PROTO.toUpperCase()} ${pick.band} · ${(pick.dial_hz / 1e3).toFixed(1)} kHz`, marks: [{f: pick.dial_hz, label: 'dial'}].concat(listenMark())} : null};
 };
