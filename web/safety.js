@@ -473,6 +473,8 @@ async function poll(full) {
   try {
     const info = await api(`/api/${SVC}?session=${S.session}`);
     S.status = info.status || {}; S.live = info.live;
+    // the voice session restarted: its new session is the live one (unless an old one was picked to read)
+    if (!S.live && !S.picked && (await api(`/api/${SVC}`)).session !== S.session) return loadSession();
     drawWinSwitch();
     $('fLive').className = 'live' + (S.live ? '' : ' off');
     $('fLive').lastChild.textContent = S.live ? 'live' : 'recorded';
@@ -501,7 +503,7 @@ if (!INCIDENTS) {                                  // no incidents map: the tran
   $('incs').hidden = true;
   const m = document.querySelector('.main2'); if (m) m.style.gridTemplateColumns = 'minmax(0,1fr)';
 }
-$('session').addEventListener('change', () => { I.sel = null; I.list = []; drawIncident(); loadSession($('session').value).then(() => INCIDENTS && pollIncidents()); });
+$('session').addEventListener('change', () => { S.picked = $('session').selectedIndex > 0; I.sel = null; I.list = []; drawIncident(); loadSession($('session').value).then(() => INCIDENTS && pollIncidents()); });
 loadSession().catch(() => poll(true)).finally(() => { setInterval(poll, 2000); if (INCIDENTS) { pollIncidents(); setInterval(pollIncidents, 8000); } });
 
 // the spectrum tile (minispec.js): this page's window, the channels on the air, the one listened to shaded

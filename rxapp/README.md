@@ -240,6 +240,8 @@ the window it was on and tries again 5 s later.
 Window syntax `name:band:centre_MHz[:service]`; service `air` (AM, 25 kHz grid) or `safety` (FM, 2.5 kHz grid).
 While the low-band window is on, the FT8 and SSTV monitors (HF) run too. Output goes to
 `rxapp_data/airband/<stamp>/` and `rxapp_data/safety/<stamp>/`.
+A restart of `voice_session.py` starts a new session; an open Airband, Public safety, APRS, Maritime or P25
+page moves to it by itself (its live audio follows), unless an older session was picked in its list to read.
 
 ## Public safety
 

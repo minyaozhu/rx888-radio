@@ -663,6 +663,8 @@ async function poll(full) {
   try {
     const info = await api(`/api/airband?session=${S.session}`);
     S.status = info.status || {}; S.live = info.live;
+    // the voice session restarted: its new session is the live one (unless an old one was picked to read)
+    if (!S.live && !S.picked && (await api('/api/airband')).session !== S.session) return loadSession();
     $('fLive').className = 'live' + (S.live ? '' : ' off');
     $('fLive').lastChild.textContent = S.live ? 'live' : 'recorded';
     {
@@ -687,7 +689,7 @@ async function poll(full) {
   } catch (e) { console.warn('airband', e); }
 }
 
-$('session').addEventListener('change', () => { S.follow = true; S.cursor = null; loadSession($('session').value); });
+$('session').addEventListener('change', () => { S.picked = $('session').selectedIndex > 0; S.follow = true; S.cursor = null; loadSession($('session').value); });
 $('scrub').addEventListener('input', () => {
   const [T0, T1] = range();
   S.follow = +$('scrub').value >= 1000;

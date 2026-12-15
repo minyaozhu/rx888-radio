@@ -84,6 +84,8 @@ async function poll() {
   try {
     const info = await api(`/api/aprs?session=${S.session}`);
     S.status = info.status || {}; S.live = info.live;
+    // the voice session restarted: its new session is the live one (unless an old one was picked to read)
+    if (!S.live && !S.picked && (await api('/api/aprs')).session !== S.session) return loadSession();
     const st = S.status, a = st.aprs || {};
     $('fLive').className = 'live' + (S.live && st.listening ? '' : ' off');
     const left = st.next_switch ? Math.max(0, st.next_switch - Date.now() / 1000) : null;
@@ -97,7 +99,7 @@ async function poll() {
     drawMap(); drawList(); drawLog();
   } catch (e) { $('notice').textContent = `No APRS session yet (${e.message}).`; $('notice').style.display = ''; }
 }
-$('session').addEventListener('change', () => loadSession($('session').value));
+$('session').addEventListener('change', () => { S.picked = $('session').selectedIndex > 0; loadSession($('session').value); });
 if (window.statsReset) statsReset.onChange(() => poll());
 loadSession().catch(() => poll()).finally(() => setInterval(poll, 4000));
 

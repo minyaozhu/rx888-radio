@@ -302,6 +302,8 @@ async function poll() {
   try {
     const info = await api(`/api/marine?session=${S.session}`);
     S.status = info.status || {}; S.live = info.live;
+    // the voice session restarted: its new session is the live one (unless an old one was picked to read)
+    if (!S.live && !S.picked && (await api('/api/marine')).session !== S.session) return loadSession();
     const st = S.status, ais = st.ais || {};
     $('fLive').className = 'live' + (S.live && st.listening ? '' : ' off');
     $('fLive').lastChild.textContent = !S.live ? 'recorded' : st.listening ? 'listening' : `away on ${st.window}`;
@@ -325,7 +327,7 @@ async function poll() {
     $('notice').style.display = '';
   }
 }
-$('session').addEventListener('change', () => loadSession($('session').value));
+$('session').addEventListener('change', () => { S.picked = $('session').selectedIndex > 0; loadSession($('session').value); });
 loadSession().catch(() => poll()).finally(() => setInterval(poll, 4000));
 
 // the spectrum tile (minispec.js): the marine window, the channels on the air, the one listened to shaded

@@ -351,6 +351,8 @@ async function poll() {
     const q = `?session=${encodeURIComponent(S.session)}`;
     const info = await api('/api/p25' + q);
     const st = info.status || {}; S.live = info.live;
+    // the voice session restarted: its new session is the live one (unless an old one was picked to read)
+    if (!S.live && !S.picked && (await api('/api/p25')).session !== S.session) return loadSession();
     $('fLive').className = 'live' + (S.live && st.listening ? '' : ' off');
     $('fLive').lastChild.textContent = !S.live ? 'recorded' : st.listening ? 'decoding' : `away on ${st.window}`;
     const [trunk, threads] = await Promise.all([api('/api/p25/trunk' + q), api('/api/p25/threads' + q)]);
@@ -380,7 +382,7 @@ async function poll() {
   } catch (e) { $('notice').textContent = `No P25 session yet (${e.message}).`; $('notice').style.display = ''; }
 }
 
-$('session').addEventListener('change', () => loadSession($('session').value));
+$('session').addEventListener('change', () => { S.picked = $('session').selectedIndex > 0; loadSession($('session').value); });
 loadSession().catch(() => poll()).finally(() => setInterval(poll, 2000));
 
 // the spectrum tile (minispec.js): the system's control and voice channels; the channel being decoded marked
