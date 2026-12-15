@@ -67,6 +67,8 @@ MIN_TX_SEC = 0.6
 PRE_SEC, POST_SEC = 0.4, 0.4
 SPUR_FRACTION = 0.9              # keyed this much of the last SPUR_WINDOW s = a spur, not voice
 SPUR_WINDOW = 60.0
+DIGITAL_FROM_HZ = 100e6          # the digital check runs from here up: CHP's low band (39-46 MHz) is analog, and its
+                                 # weak, hissy speech can look steady and flat enough to pass for DMR (Dec 2026)
 SPUR_RETRY = 600.0               # a spur is looked at again after this long: a busy channel (a long CHP call, a data
                                  # station) or a burst of local noise can look like one for a minute, and a spur
                                  # kept for the whole session silenced the low band for two days (Dec 2026)
@@ -285,7 +287,7 @@ class Transcriber(threading.Thread):
             try:
                 with wave.open(rec["wav"]) as w:
                     a = np.frombuffer(w.readframes(w.getnframes()), "<i2")
-                if prof.digital_check and looks_digital(a, rate):
+                if prof.digital_check and rec["freq_hz"] >= DIGITAL_FROM_HZ and looks_digital(a, rate):
                     rec.update(kind="digital", text="", text_atc="")
                 elif (prof.digital_check or prof.voiced_check) and (v := voiced_share(a, rate)) < VOICED_MIN:
                     rec.update(kind="voice", text="", text_atc="", voiced=round(v, 3))   # no speech: Whisper would invent some
@@ -1365,7 +1367,7 @@ def retranscribe(session_dir: Path):
             with wave.open(rec["wav"]) as w:
                 rate = w.getframerate()
                 a = np.frombuffer(w.readframes(w.getnframes()), "<i2")
-            if prof.digital_check and looks_digital(a, rate):
+            if prof.digital_check and rec["freq_hz"] >= DIGITAL_FROM_HZ and looks_digital(a, rate):
                 rec.update(kind="digital", text="", text_atc="")
             elif prof.digital_check and (v := voiced_share(a, rate)) < VOICED_MIN:
                 rec.update(kind="voice", text="", text_atc="", voiced=round(v, 3))

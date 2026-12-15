@@ -281,7 +281,8 @@ session's FM channels (safety, UHF, marine, APRS) now ask for a 3 / 1 dB squelch
 - **Digital** (P25/DMR/NXDN) transmissions are recognised by a steady level and a flat spectrum (averaged
   over 40 ms segments, so a DMR repeater's 30 ms slot pattern doesn't read as tonal), logged as digital and not
   transcribed. Nothing is decoded. Most of the strongest VHF-high signals here are DMR repeaters (150.8975,
-  151.67, 151.9775, 153.47 MHz): an FM receiver plays them as a steady buzz.
+  151.67, 151.9775, 153.47 MHz): an FM receiver plays them as a steady buzz. The check isn't made on the low
+  band, which is analog and whose weak, hissy speech can look as steady and flat.
 - **Transcription** as for airband, with a police/CHP vocabulary hint (10-codes, 11-codes, highways).
 - **Incidents** (`rxapp/incidents.py`, `GET /api/safety/incidents`). Transmissions are grouped into incidents,
   each with a type, a place, the units on it, a state and a timeline:
