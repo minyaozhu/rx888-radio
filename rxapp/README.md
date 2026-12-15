@@ -532,7 +532,8 @@ stream; the page's view is untouched):
 - **Capture.** A transmission is an AM carrier on the 25 kHz grid rising 12 dB over the window's median
   floor; it ends 0.7 s after the carrier goes. Only the strongest channel in a cluster counts (a strong carrier
   spills into its neighbours), a cluster lit across 3+ channels with no clear peak is a wide non-voice signal
-  and is ignored, and a carrier that never goes away is a spur. A carrier that comes and goes without voice
+  and is ignored, and a carrier that never goes away is a spur (keyed 90 % of a minute; ignored for 10 minutes,
+  then looked at again, as a long call or a burst of local noise can look like one). A carrier that comes and goes without voice
   (a local stuck transmitter) is left out with the **Ignore … MHz** button under the selected transmission
   (the ignored ones are listed below it; × hears one again). rxapp keeps the list in
   `rxapp_data/voice_ignore.json` (`GET`/`POST /api/voice/ignore {"freq_hz", "ignore"}`) and the session picks a

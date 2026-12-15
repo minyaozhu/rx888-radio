@@ -586,6 +586,22 @@ def test_session_drops_a_frequency_ignored_from_the_page(tmp_path, monkeypatch):
     assert 120e6 not in s.spurs and 121.5e6 in s.spurs   # back on; --ignore ones stay ignored
 
 
+def test_a_spur_is_looked_at_again_later_but_ignored_ones_stay_ignored(monkeypatch):
+    monkeypatch.setattr(vs, "call", lambda *a, **k: None)
+    monkeypatch.setattr(vs.time, "time", lambda: 1000.0)
+    s = vs.Session.__new__(vs.Session)
+    s.cli_ignored, s.ignored = vs.ignored_set([121.5e6]), vs.ignored_set([120e6])
+    s.spurs = set(s.cli_ignored) | s.ignored
+    s.spur_t, s.spur_logged, s.channels = {}, set(), {41.1e6: {"ssrc": 5}}
+    s.history = __import__("collections").defaultdict(__import__("collections").deque)
+    s.drop_spur(41.1e6)
+    assert 41.1e6 in s.spurs and 41.1e6 not in s.channels
+    s.retry_spurs(1000.0 + vs.SPUR_RETRY - 1)
+    assert 41.1e6 in s.spurs
+    s.retry_spurs(1000.0 + vs.SPUR_RETRY)
+    assert 41.1e6 not in s.spurs and {120e6, 121.5e6} <= s.spurs
+
+
 def test_busy_channel_is_not_mistaken_for_a_spur(monkeypatch):
     """A channel keyed 60% of the time for over a minute is busy, not a spur (which is keyed ~100%)."""
     s = vs.Session.__new__(vs.Session)

@@ -67,6 +67,9 @@ MIN_TX_SEC = 0.6
 PRE_SEC, POST_SEC = 0.4, 0.4
 SPUR_FRACTION = 0.9              # keyed this much of the last SPUR_WINDOW s = a spur, not voice
 SPUR_WINDOW = 60.0
+SPUR_RETRY = 600.0               # a spur is looked at again after this long: a busy channel (a long CHP call, a data
+                                 # station) or a burst of local noise can look like one for a minute, and a spur
+                                 # kept for the whole session silenced the low band for two days (Dec 2026)
 MAX_CHANNELS = 64
 SAFETY_KEEP_DAYS = 7
 
@@ -788,6 +791,8 @@ class Session:
         self.channels = {}            # freq -> {"ssrc", "rate", "profile", "band"}
         self.cli_ignored = ignored_set(ignore)   # --ignore: never opened, like a spur
         self.spurs = set(self.cli_ignored)
+        self.spur_t = {}              # freq -> when it was found to be a spur (not the --ignore / page ones)
+        self.spur_logged = set()      # said once per session, not again at every recheck
         self.ignored, self.ignore_checked = set(), 0.0   # the pages' ignore list (read_ignored)
         self.keyed_since = {}         # freq -> start time of the current transmission
         self.last_keyed = {}
@@ -1162,10 +1167,21 @@ class Session:
 
     def drop_spur(self, f):
         self.spurs.add(f)
+        self.spur_t[f] = time.time()
         ch = self.channels.pop(f, None)
         if ch:
             call("DELETE", f"/channels/{ch['ssrc']}")
-        log.info("%.4f MHz is on all the time: a spur, ignoring it", f / 1e6)
+        if f not in self.spur_logged:
+            self.spur_logged.add(f)
+            log.info("%.4f MHz is on all the time: a spur, ignoring it for %.0f min", f / 1e6, SPUR_RETRY / 60)
+
+    def retry_spurs(self, now):
+        """Spurs found SPUR_RETRY ago go back to being channels; a real one is found again within a minute."""
+        for f in [f for f, t in self.spur_t.items() if now - t >= SPUR_RETRY]:
+            del self.spur_t[f]
+            self.history.pop(f, None)
+            if f not in self.cli_ignored and f not in self.ignored:
+                self.spurs.discard(f)
 
     def write_status(self, now):
         """status.json per service: what the live pages show (channels, who is on the air, windows)."""
@@ -1238,6 +1254,7 @@ class Session:
                 self.set_window(pw[0])
             self.read_focus(t)
             self.read_ignored(t)
+            self.retry_spurs(t)
             self.heal(t)
             self.maybe_switch(t)
             self.maybe_adsb(time.time())
