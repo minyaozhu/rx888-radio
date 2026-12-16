@@ -146,6 +146,13 @@ listening retunes. It plays alongside the monitors (a separate `listen` channel)
 the receiver to whichever page holds it; on VHF it takes the receiver to HF, like the SSB and CW pages. The
 spectrum tile marks the passband being heard. CW has its own Listen (click a signal).
 
+**Band waterfall** (FT8 / FT4 page, `web/ft8fall.js`): one band's 3 kHz as the decoder hears it, like WSJT-X's
+waterfall, for the last 75 s. Start opens a USB channel at the band's dial frequency (not played; the
+browser does the FFT: 2048 samples, 5.9 Hz bins, a row every 0.17 s). Each decode is written on its trace, at its
+audio offset, at the top of its slot, coloured by where the QSO is; slot boundaries are dashed. Beside it, the
+band's decodes of the last three slots by frequency (WSJT-X's Band Activity); clicking one, or a label, selects
+the message. It only runs while the receiver is on HF.
+
 **FT8 Skywatch** (`/ft8.html`, linked from the FT8 tab) shows the decodes like the
 [airband page](https://minyaozhu.github.io/malahit-airband-monitor/): a world map (stations at their grid
 centre, coloured by band; hollow when placed only by callsign prefix; lines from each station to the one

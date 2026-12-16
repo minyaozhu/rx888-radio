@@ -93,6 +93,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .tl{padding:0 0 8px;overflow:auto;max-height:620px;border-top:1px solid var(--line)}
 #timeline{display:block;cursor:pointer}
 .caveat{color:var(--muted);font-size:13.5px;max-width:110ch;margin:0}
+.fall{display:grid;grid-template-columns:minmax(0,1fr) 340px;border-top:1px solid var(--line)}
+@media (max-width:900px){.fall{grid-template-columns:1fr}}
+#fall{display:block;width:100%;height:440px;cursor:pointer}
+#fallList{list-style:none;margin:0;padding:6px 10px;max-height:440px;overflow:auto;font:400 12.5px/1.3 "IBM Plex Mono",monospace;border-left:1px solid var(--line)}
+#fallList li{display:grid;grid-template-columns:4ch 3ch 1fr 5ch;gap:8px;padding:3px 0;border-top:1px solid var(--line);cursor:pointer}
+#fallList li.on,#fallList li:hover{color:var(--magenta)}
+#fallList li.none{display:block;color:var(--muted);cursor:default;border:0}
+#fallList .hz,#fallList .sc,#fallList .ts{color:var(--muted);text-align:right}
+#fallList .m{padding-left:6px;overflow-wrap:anywhere}
 .live{color:var(--p-cq)}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -135,6 +144,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     </div>
   </div>
 
+  <div class="panel" id="fallPanel">
+    <div class="controls">
+      <b style="font:700 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)">Band waterfall</b>
+      <label class="tog">Band <select id="fallBand"></select></label>
+      <button id="fallBtn" type="button" aria-pressed="false">Start</button>
+      <span class="meta" id="fallNote"></span>
+    </div>
+    <div class="fall"><canvas id="fall" role="img" aria-label="Waterfall of one band's 3 kHz with its decodes"></canvas><ul id="fallList" aria-label="Decodes of the last slots"></ul></div>
+  </div>
+
   <div class="panel">
     <div class="controls">
       <button id="play" type="button" aria-pressed="false">Play</button>
@@ -162,6 +181,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <script src="audiofocus.js?v=2"></script>
 <script src="hflisten.js?v=1"></script>
 <script src="ft8viz.js?v=14" data-proto="ft8"></script>
+<script src="ft8fall.js?v=1"></script>
 <script src="focus.js?v=2" data-focus="hf" data-what="the HF input, so FT8, FT4 and WSPR run all the time"></script>
 <script src="spectheme.js?v=3"></script>
 <script src="minispec.js?v=14"></script>
