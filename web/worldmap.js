@@ -43,7 +43,8 @@ function kmBetween([la1, lo1], [la2, lo2]) {
   return 6371 * 2 * Math.asin(Math.sqrt(a));
 }
 
-// worldMap('#map', {onPick(id)}) -> {set({stations, lines, rings, labels, home, homeLabel}), focus([lat, lon])}
+// worldMap('#map', {onPick(id), pickLines}) -> {set({stations, lines, rings, labels, home, homeLabel}), focus([lat, lon])}
+// pickLines: clicking a line calls onPick with the line's id too (a wide invisible stroke over each, to hit it)
 //   stations: [{id, ll: [lat, lon], band, approx, op, n, title, sel}]
 //   lines:    [{id, from: [lat, lon], to: [lat, lon], band, w, op}]       (great circles)
 //   rings:    [[lat, lon], ...]                                            (on the air now)
@@ -56,7 +57,7 @@ function worldMap(sel, opts = {}) {
   const root = svg.append('g');
   root.append('path').datum({type: 'Sphere'}).attr('d', M.path).attr('fill', 'var(--water)');
   root.append('path').datum(d3.geoGraticule10()).attr('class', 'grat').attr('d', M.path);
-  const landG = root.append('g'), arcs = root.append('g'), rings = root.append('g'), stns = root.append('g'),
+  const landG = root.append('g'), arcs = root.append('g'), arcHits = root.append('g'), rings = root.append('g'), stns = root.append('g'),
     home = root.append('g'), tags = root.append('g');
   const zoom = d3.zoom().scaleExtent([1, 14]).translateExtent([[0, 0], [960, 500]])
     .on('zoom', (e) => { M.k = e.transform.k; root.attr('transform', e.transform); render(); });
@@ -72,7 +73,13 @@ function worldMap(sel, opts = {}) {
     const k = M.k, s = Math.sqrt(k), d = M.d;
     arcs.selectAll('path').data(d.lines, (l) => l.id).join('path').attr('class', 'arc')
       .attr('d', (l) => M.path({type: 'LineString', coordinates: [[l.from[1], l.from[0]], [l.to[1], l.to[0]]]}))
-      .attr('stroke', (l) => bandColor(l.band)).attr('stroke-width', (l) => l.w || 1.6).attr('opacity', (l) => l.op ?? 0.7);
+      .attr('stroke', (l) => bandColor(l.band)).attr('stroke-width', (l) => (l.w || 1.6) * (l.sel ? 1.8 : 1)).attr('opacity', (l) => l.sel ? 1 : l.op ?? 0.7);
+    if (opts.pickLines) arcHits.selectAll('path').data(d.lines, (l) => l.id).join('path')
+      .attr('d', (l) => M.path({type: 'LineString', coordinates: [[l.from[1], l.from[0]], [l.to[1], l.to[0]]]}))
+      .attr('fill', 'none').attr('stroke', 'transparent').attr('stroke-width', 10).attr('vector-effect', 'non-scaling-stroke')
+      .style('cursor', 'pointer').style('pointer-events', 'stroke')
+      .on('click', (e, l) => opts.onPick && opts.onPick(l.id))
+      .selectAll('title').data((l) => [l]).join('title').text((l) => l.title || l.id);
     const pts = d.stations.filter((p) => p.ll).sort((a, b) => (a.op ?? 1) - (b.op ?? 1));
     stns.selectAll('circle').data(pts, (p) => p.id).join('circle')
       .attr('class', (p) => `stn${p.approx ? ' approx' : ''}${p.sel ? ' sel' : ''}`)

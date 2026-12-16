@@ -151,19 +151,10 @@ function renderFacts() {
 
 function renderLists() {
   const heard = [...S.stations.values()].filter((s) => s.n > 0 && s.dist != null);
-  const far = heard.sort((a, b) => (a.approx - b.approx) || b.dist - a.dist).slice(0, 8);
+  const far = heard.sort((a, b) => (a.approx - b.approx) || b.dist - a.dist).slice(0, 5);
   $('farList').innerHTML = far.map((s) => `<li data-call="${esc(s.call)}"><span>${esc(s.call)} <span style="color:var(--muted)">${esc(s.country || '')}</span></span>
     <span>${s.approx ? '~' : ''}${Math.round(s.dist).toLocaleString()} km</span></li>`).join('') || '<li><span class="meta">nothing yet</span></li>';
-  const byBand = new Map();
-  for (const r of S.all) {
-    if (window.statsReset && !statsReset.keep(r.t)) continue;
-    const b = byBand.get(r.band) || {n: 0, calls: new Set()};
-    b.n++; if (r.from_call) b.calls.add(r.from_call);
-    byBand.set(r.band, b);
-  }
-  $('bandList').innerHTML = BAND_ORDER.filter((b) => byBand.has(b)).map((b) => `<li data-band="${b}">
-    <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;background:${bandColor(b)}"></i>${b}${S.band === b ? ' ✓' : ''}</span>
-    <span>${byBand.get(b).n} msgs · ${byBand.get(b).calls.size} stations</span></li>`).join('');
+  if (window.ft8Fall) ft8Fall.drawBands();      // the band buttons' counts (they replaced the Bands list)
 }
 
 // ------------------------------------------------------------------ map
@@ -178,6 +169,7 @@ async function initMap() {
   M.root.append('path').datum(d3.geoGraticule10()).attr('class', 'grat').attr('d', M.path);
   M.landG = M.root.append('g');
   M.arcs = M.root.append('g');
+  M.arcHits = M.root.append('g');                    // wide invisible strokes over the links, to click them
   M.rings = M.root.append('g');
   M.stns = M.root.append('g');
   M.home = M.root.append('g');
@@ -238,6 +230,15 @@ function renderMap() {
       [S.stations.get(r.to_call).ll[1], S.stations.get(r.to_call).ll[0]]]}))
     .attr('stroke', (r) => css(PHASES[r.ph].v)).attr('opacity', (r) => r === S.sel ? 1 : 0.75)
     .attr('stroke-width', (r) => r === S.sel ? 3 : 1.6);
+  // clicking a link selects that message with both its stations (the waterfall highlights the two)
+  M.arcHits.selectAll('path').data(arcs, (r) => r.id).join('path')
+    .attr('d', (r) => M.path({type: 'LineString', coordinates: [
+      [S.stations.get(r.from_call).ll[1], S.stations.get(r.from_call).ll[0]],
+      [S.stations.get(r.to_call).ll[1], S.stations.get(r.to_call).ll[0]]]}))
+    .attr('fill', 'none').attr('stroke', 'transparent').attr('stroke-width', 10).attr('vector-effect', 'non-scaling-stroke')
+    .style('cursor', 'pointer').style('pointer-events', 'stroke')
+    .on('click', (e, r) => select(r, false, true))
+    .selectAll('title').data((r) => [r]).join('title').text((r) => `${r.from_call} → ${r.to_call} · ${r.msg}`);
   const cqs = recent.filter((r) => r.ph === 'cq' && S.stations.get(r.from_call)?.ll);
   M.rings.selectAll('circle').data(cqs, (r) => r.id).join('circle')
     .attr('cx', (r) => M.proj([S.stations.get(r.from_call).ll[1], S.stations.get(r.from_call).ll[0]])[0])
@@ -374,8 +375,10 @@ function meaning(r) {
   }
 }
 
-function select(r, moveCursor) {
+function select(r, moveCursor, link) {
   S.sel = r;
+  S.selLink = !!link;               // picked from a map link: both its stations are highlighted on the waterfall
+  if (r.band) syncBand(r.band);
   if (moveCursor && r.t + SLOT < Date.now() / 1000 - 1) { S.follow = false; S.cursor = r.t + SLOT - 0.1; }
   const p = PHASES[r.ph];
   $('dTime').textContent = utcPt(r.t, true);
@@ -388,7 +391,28 @@ function select(r, moveCursor) {
     s.dist != null ? `${s.approx ? '~' : ''}${Math.round(s.dist).toLocaleString()} km from ${S.qth}` : null].filter(Boolean).join(' · ') : '';
   $('dMeta').innerHTML = `${r.band} · ${((r.dial_hz + r.hz) / 1e3).toFixed(3)} kHz · SNR ${r.score.toFixed(0)} · dt ${r.dt.toFixed(1)} s${window.hfListen ? ` · <a href="#" id="dListen" data-band="${esc(r.band)}">listen to ${esc(r.band)}</a>` : ''}${where ? '<br>' + esc(where) : ''}`;
   draw();
+  if (window.ft8Fall) ft8Fall.draw();
 }
+
+// ------------------------------------------------------------------ one band everywhere
+// The band filter (map, timeline, lists), the band waterfall (bandfall.js) and Listen (hflisten.js) are kept on
+// the same band: changing any of them changes the others. "all" in the filter leaves the other two where they
+// are (they can only be on one band). Selecting a message moves the waterfall and Listen to its band (and the
+// filter too, unless it shows all bands).
+function setBand(b, from) {
+  if (b !== S.band) {
+    S.band = b; $('band').value = b;
+    if (S.sel && b && S.sel.band !== b) { S.sel = null; S.selLink = false; }
+    derive(); draw();
+  }
+  if (b) syncBand(b, from);
+}
+function syncBand(b, from) {
+  if (S.band && S.band !== b) return setBand(b, from);
+  if (from !== 'listen' && window.hfListen && hfListen.setBand) hfListen.setBand(b);
+  if (from !== 'fall' && window.ft8Fall) ft8Fall.setBand(b);
+}
+window.pageSetBand = setBand;
 
 function selectStation(call) {
   const s = S.stations.get(call);
@@ -491,7 +515,7 @@ async function main() {
     syncControls();
   });
   $('win').addEventListener('change', () => { S.win = +$('win').value; load(); });
-  $('band').addEventListener('change', () => { S.band = $('band').value; derive(); draw(); });
+  $('band').addEventListener('change', () => setBand($('band').value, 'filter'));
   if (window.statsReset) statsReset.onChange(() => { derive(); draw(); });
   $('find').addEventListener('input', () => { S.find = $('find').value.trim().toUpperCase(); derive(); draw(); });
   $('qth').addEventListener('change', async () => {
@@ -505,10 +529,6 @@ async function main() {
     e.preventDefault(); hfListen.play(e.target.dataset.band);
   });
   $('farList').addEventListener('click', (e) => { const li = e.target.closest('li[data-call]'); if (li) selectStation(li.dataset.call); });
-  $('bandList').addEventListener('click', (e) => {
-    const li = e.target.closest('li[data-band]'); if (!li) return;
-    S.band = S.band === li.dataset.band ? '' : li.dataset.band; $('band').value = S.band; derive(); draw();
-  });
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (e.key === ' ') { e.preventDefault(); $('play').click(); }
@@ -556,3 +576,42 @@ window.miniSpecRange = () => {
           marks: listenMark(),
           zoom: pick ? {lo: pick.dial_hz - 200, hi: pick.dial_hz + 3400, label: `${PROTO.toUpperCase()} ${pick.band} · ${(pick.dial_hz / 1e3).toFixed(1)} kHz`, marks: [{f: pick.dial_hz, label: 'dial'}].concat(listenMark())} : null};
 };
+
+// ------------------------------------------------------------------ band waterfall (bandfall.js)
+// One band's 3 kHz, from rxapp's rows (rxapp/bandfall.py: every 2048 samples, ~0.17 s at 12 kHz, 5.9 Hz bins,
+// about one FT8 tone apart), the last 75 s. A transmission's stripe is its tones' width and length (FT8: 8 tones 6.25 Hz apart for 12.64 s;
+// FT4: 4 tones 20.8 Hz apart for 5.04 s) from 0.5 s into the slot plus its dt; ft8_lib's hz is the lowest tone.
+window.ft8Fall = window.bandFall && bandFall({
+  api: `/api/${PROTO}/waterfall`, what: PROTO.toUpperCase(), hzLo: 0, hzHi: 3000, keep: 75, slot: () => SLOT, tick: [250, 500], listSlots: 3, countWord: 'messages',
+  bands: () => (S.info && S.info.bands) || [],
+  defaultBand: () => S.band,
+  counts: () => {
+    const by = new Map();
+    for (const r of S.all) {
+      if (window.statsReset && !statsReset.keep(r.t)) continue;
+      const b = by.get(r.band) || {n: 0, calls: new Set()};
+      b.n++; if (r.from_call) b.calls.add(r.from_call); by.set(r.band, b);
+    }
+    return by;
+  },
+  decodes: (band, since) => {
+    const bw = PROTO === 'ft4' ? 83 : 50, dur = PROTO === 'ft4' ? 5.04 : 12.64, out = [];
+    for (let i = S.all.length - 1; i >= 0 && S.all[i].t > since; i--) {
+      const r = S.all[i];
+      if (r.band !== band) continue;
+      const t0 = r.t + 0.5 + (r.dt || 0);
+      out.push({id: r.id, r, t: r.t, hz: r.hz, lo: r.hz, hi: r.hz + bw, t0, t1: t0 + dur, text: r.msg, color: css(PHASES[phase(r)].v) || '#fff',
+                score: r.score, time: new Date(r.t * 1000).toISOString().slice(14, 19)});
+    }
+    return out;
+  },
+  role: (d) => {
+    const r = d.r;
+    if (!S.sel || !r.from_call) return '';
+    if (r.from_call === S.sel.from_call) return 'a';
+    if (S.selLink && r.from_call === S.sel.to_call) return 'b';
+    return '';
+  },
+  pick: (d) => select(d.r, false),
+  onBand: (b) => setBand(b, 'fall'),
+});

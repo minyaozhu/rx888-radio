@@ -95,8 +95,19 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .caveat{color:var(--muted);font-size:13.5px;max-width:110ch;margin:0}
 .fall{display:grid;grid-template-columns:minmax(0,1fr) 340px;border-top:1px solid var(--line)}
 @media (max-width:900px){.fall{grid-template-columns:1fr}}
-#fall{display:block;width:100%;height:440px;cursor:pointer}
-#fallList{list-style:none;margin:0;padding:6px 10px;max-height:440px;overflow:auto;font:400 12.5px/1.3 "IBM Plex Mono",monospace;border-left:1px solid var(--line)}
+#fall{display:block;width:100%;height:374px;cursor:pointer}
+.bandseg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.bandseg button{min-width:0;background:var(--panel);color:var(--ink);border:0;border-right:1px solid var(--line);border-radius:0;padding:7px 10px;font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.bandseg button:last-child{border-right:0}
+.bandseg button i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.bandseg button small{font:400 11px "IBM Plex Mono",monospace;color:var(--muted);letter-spacing:0;text-transform:none}
+.bandseg button:hover{background:var(--bg)}
+.bandseg button[aria-checked="true"]{background:var(--ink);color:var(--bg)}
+.bandseg button[aria-checked="true"] small{color:var(--bg);opacity:.75}
+.falllisten{display:inline-flex;align-items:center;gap:8px;font:500 13px "IBM Plex Mono",monospace}
+.falllisten b{font:600 12px "Barlow Condensed",sans-serif;letter-spacing:.1em;color:var(--muted)}
+.falllisten #hlBand{display:none}
+#fallList{list-style:none;margin:0;padding:6px 10px;max-height:374px;overflow:auto;font:400 12.5px/1.3 "IBM Plex Mono",monospace;border-left:1px solid var(--line)}
 #fallList li{display:grid;grid-template-columns:4ch 3ch 1fr 5ch;gap:8px;padding:3px 0;border-top:1px solid var(--line);cursor:pointer}
 #fallList li.on,#fallList li:hover{color:var(--magenta)}
 #fallList li.none{display:block;color:var(--muted);cursor:default;border:0}
@@ -116,7 +127,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     <div class="facts">
       <span><button id="monBtn" type="button" style="min-width:0;padding:7px 11px;font-size:12px">…</button> <em id="monNote" style="font-style:normal"></em></span>
       <span id="focusBox"></span>
-      <span id="listenBox" title="Play the band's dial frequency in USB: the tones the decoder hears"></span>
       <span><b>WINDOW</b><em id="fWin" style="font-style:normal">–</em></span>
       <span><b>MESSAGES</b><em id="fMsgs" style="font-style:normal">–</em></span>
       <span><b>STATIONS</b><em id="fStations" style="font-style:normal">–</em></span>
@@ -139,16 +149,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       <p class="meta" id="dMeta"></p>
       <h2 style="margin-top:6px">Farthest stations</h2>
       <ul class="list" id="farList"></ul>
-      <h2 style="margin-top:6px">Bands</h2>
-      <ul class="list" id="bandList"></ul>
     </div>
   </div>
 
   <div class="panel" id="fallPanel">
     <div class="controls">
       <b style="font:700 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)">Band waterfall</b>
-      <label class="tog">Band <select id="fallBand"></select></label>
-      <button id="fallBtn" type="button" aria-pressed="false">Start</button>
+      <div class="seg bandseg" id="fallBands" role="radiogroup" aria-label="Band"></div>
+      <span id="listenBox" class="falllisten" title="Play the waterfall's band (its dial frequency in USB): the tones the decoder hears"></span>
       <span class="meta" id="fallNote"></span>
     </div>
     <div class="fall"><canvas id="fall" role="img" aria-label="Waterfall of one band's 3 kHz with its decodes"></canvas><ul id="fallList" aria-label="Decodes of the last slots"></ul></div>
@@ -179,9 +187,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <script src="time.js?v=1"></script>
 <script src="statsreset.js?v=2" data-page="ft8" data-param="proto"></script>
 <script src="audiofocus.js?v=2"></script>
-<script src="hflisten.js?v=1"></script>
-<script src="ft8viz.js?v=14" data-proto="ft8"></script>
-<script src="ft8fall.js?v=1"></script>
+<script src="hflisten.js?v=3"></script>
+<script src="bandfall.js?v=3"></script>
+<script src="ft8viz.js?v=19" data-proto="ft8"></script>
 <script src="focus.js?v=2" data-focus="hf" data-what="the HF input, so FT8, FT4 and WSPR run all the time"></script>
 <script src="spectheme.js?v=3"></script>
 <script src="minispec.js?v=14"></script>

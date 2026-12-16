@@ -146,12 +146,31 @@ listening retunes. It plays alongside the monitors (a separate `listen` channel)
 the receiver to whichever page holds it; on VHF it takes the receiver to HF, like the SSB and CW pages. The
 spectrum tile marks the passband being heard. CW has its own Listen (click a signal).
 
-**Band waterfall** (FT8 / FT4 page, `web/ft8fall.js`): one band's 3 kHz as the decoder hears it, like WSJT-X's
-waterfall, for the last 75 s. Start opens a USB channel at the band's dial frequency (not played; the
-browser does the FFT: 2048 samples, 5.9 Hz bins, a row every 0.17 s). Each decode is written on its trace, at its
+**Band waterfall** (FT8 / FT4 page; `web/bandfall.js`, shared with the WSPR page): one band's 3 kHz as the decoder hears it, like WSJT-X's
+waterfall, for the last 75 s (374 px tall). The monitors hear every band all the time the receiver is on HF, so
+rxapp makes the rows itself (`rxapp/bandfall.py`, once a second from each band's monitor audio: 2048 samples, 5.9 Hz
+bins, a row every 0.17 s, kept 90 s; WSPR: 8192 samples, 1380–1620 Hz, kept 10 min) and the page fetches them
+(`GET /api/ft8|ft4|wspr/waterfall?band=&since=`, rows as bytes, half a dB a step): picking a band shows its recent
+past at once, with no Start and no channel of its own. The rows are stamped on the decoder's air-time clock, so
+stripes sit on their traces; while the receiver is off HF the rows stop and the gap shows. Listen sits in the
+waterfall's controls and plays the waterfall's band (its own band picker is hidden there; the band buttons pick it). Each decode is written on its trace, at its
 audio offset, at the top of its slot, coloured by where the QSO is; slot boundaries are dashed. Beside it, the
 band's decodes of the last three slots by frequency (WSJT-X's Band Activity); clicking one, or a label, selects
-the message. It only runs while the receiver is on HF.
+the message. It only runs while the receiver is on HF. Each decode is also outlined as a stripe over its trace
+(its tones' width, 50 Hz for FT8 and 83 Hz for FT4, and length, from 0.5 s into the slot plus its `dt`); hover
+one to read it, click it to select it.
+
+The waterfall's band is a row of one-hot buttons, one per band decoded, each with its colour and its message
+count in the window (they replaced the side panel's Bands list; the side panel keeps the 5 farthest stations).
+
+**Everything on one band, one station.** On the FT8 / FT4 page the band filter (map, timeline and lists), the
+waterfall's band and Listen's band move together: changing any one changes the other two, and the map then
+shows that band's stations only. The filter's *all* leaves the other two where they are. Selecting a station,
+on the map, the timeline, the farthest list or the waterfall, moves the waterfall and Listen to its band and
+highlights it everywhere: its dot on the map, its lane, and on the waterfall every one of its transmissions as a
+white stripe, with a faint column at its frequency and its lines in the decode list. Clicking a link on the map (who
+is calling whom) selects that message and highlights both its stations on the waterfall: the sender white, the
+station it's sent to amber.
 
 **FT8 Skywatch** (`/ft8.html`, linked from the FT8 tab) shows the decodes like the
 [airband page](https://minyaozhu.github.io/malahit-airband-monitor/): a world map (stations at their grid
@@ -397,8 +416,15 @@ monitor's RTP timing, with a 150 s buffer), each decoded with WSJT-X's `wsprd`. 
 with the distance from this station's locator. `/api/wspr` (status, `{on}`), `/api/wspr/spots`, and
 `/api/propagation?minutes=30`: per band, WSPR spots and FT8/FT4 decodes, stations and the farthest one heard,
 i.e. which bands are open. Page `wspr.html`: the FT8 page's world map (`web/worldmap.js`: d3, Natural Earth, no
-tiles) with great-circle lines from home to each beacon (coloured by band, width by SNR), band conditions, latest
-spots. Runs while the HF input is selected. Tested end to end with a
+tiles) with great-circle lines from home to each beacon (coloured by band, width by SNR) and the latest
+spots (`/api/propagation` is no longer shown on it). The page has the same **band waterfall** as the FT8 page (`web/bandfall.js`), set for WSPR: 1380–1620 Hz
+of the dial's USB audio, 8192-sample rows (1.46 Hz bins, one WSPR tone apart, a row every 0.68 s), the last 10
+minutes; each spot a stripe 6 Hz wide centred on wsprd's frequency, 110.6 s long from 1 s into its even minute,
+labelled with its message; the last five slots' spots listed beside it. Band and station are kept in step as on
+the FT8 page: the band filter, the waterfall's one-hot band buttons (with each band's spot count in the *Last*
+window) and Listen move together, and selecting a beacon (its dot, its line from home, which is now clickable, its
+row in the spots table, or its stripe) moves the waterfall and Listen to its band and highlights it on all of
+them. Runs while the HF input is selected. Tested end to end with a
 beacon synthesised from `wsprsim`'s symbols, decoded at about -15 dB SNR.
 
 Build wsprd (C only; its optional Fortran OSD decoder, used only with `-o`, is replaced by a stub):

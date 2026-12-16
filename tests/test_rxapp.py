@@ -2963,3 +2963,52 @@ def test_region_api_saves_the_choice_for_the_next_start(tmp_path, monkeypatch):
     js = c.get("/api/region.js")
     assert js.headers["content-type"].startswith("text/javascript")
     assert js.text.startswith("window.REGION = {") and "window.regionView = function" in js.text
+
+
+# ---------------------------------------------------------------- band waterfall rows (rxapp/bandfall.py)
+import base64 as _b64
+
+from rxapp import bandfall
+
+
+def _feed_with(audio, t_first):
+    """A monitor Feed holding `audio` (int16, 12 kHz) whose first sample went out on the air at t_first."""
+    f = ft8.Feed("40m", 7074e3)
+    for i in range(0, len(audio), 240):                       # radiod's 20 ms packets
+        f.chunks.append((i, audio[i:i + 240]))
+    f.offsets.append((0.0, t_first + ft8.LATENCY_SEC))      # the least-delayed packet's clock offset
+    return f
+
+
+def test_waterfall_rows_put_a_tone_at_its_frequency_and_air_time():
+    rate, t_first = ft8.RATE, 1_000_000.0
+    rng = np.random.default_rng(1)
+    a = rng.normal(0, 300, 20 * rate)
+    t = np.arange(len(a)) / rate
+    on = (t >= 5) & (t < 10)
+    a[on] += 8000 * np.sin(2 * np.pi * 1500 * t[on])
+    feed = _feed_with(a.astype(np.int16), t_first)
+    fall = bandfall.Fall(2048, 0, 3000, 90)
+    now = t_first + 20 + bandfall.READY_SEC
+    jobs = fall.take({"40m": feed}, now)
+    for band, t0, x in jobs:
+        fall.put(band, fall.rows_of(t0, x), now)
+    got = fall.get("40m")
+    q = np.frombuffer(_b64.b64decode(got["rows"]), np.uint8).reshape(len(got["t"]), got["bins"])
+    db = got["db_floor"] + q * got["db_step"]
+    k = int(round((1500 - got["hz_lo"]) / got["bin_hz"]))
+    rel = np.array(got["t"]) - t_first
+    assert rel.min() < 2 and rel.max() > 18                   # the whole 20 s, not just the newest second
+    inside, outside = (rel > 5.3) & (rel < 9.7), (rel < 4.7) | (rel > 10.3)
+    assert (db[inside].argmax(axis=1) == k).all()             # the tone's bin, while it's on
+    assert db[inside, k].min() > db[outside, k].max() + 20    # and only then
+    # asked again with since: only newer rows
+    assert len(fall.get("40m", since=got["t"][-5])["t"]) == 4
+
+
+def test_waterfall_rows_leave_a_gap_while_the_receiver_is_off_hf():
+    feed = _feed_with(np.zeros(0, np.int16), 0.0)
+    feed.chunks.clear()
+    fall = bandfall.Fall(2048, 0, 3000, 90)
+    assert fall.take({"40m": feed}, 100.0) == []
+    assert fall.get("40m")["t"] == []

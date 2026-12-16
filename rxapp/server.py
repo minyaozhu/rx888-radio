@@ -28,6 +28,7 @@ from .broadcast import Eibi, stations as broadcast_stations
 from . import ssb
 from .panels import PanelHub
 from .vhf import WINDOW_HZ
+from .bandfall import Fall, Falls
 from .ft8 import FT4, Ft8, conversations
 from .incidents import build as build_incidents
 from .junctions import Junctions
@@ -112,6 +113,10 @@ async def lifespan(app):
             await S.wspr.start(RUNTIME.wspr_bands)
         except Exception as e:
             log.warning("could not restart WSPR: %s", e)
+    # each band's waterfall rows, kept for the page's window (the FT8/FT4 and WSPR pages' band waterfall)
+    S.falls = Falls({"ft8": (lambda: S.ft8, Fall(2048, 0, 3000, 90)), "ft4": (lambda: S.ft4, Fall(2048, 0, 3000, 90)),
+                     "wspr": (lambda: S.wspr, Fall(8192, 1380, 1620, 600))})
+    S.falls.start()
     S.cw = CwMonitor(S.radio, S.rtp, S.store)
     if RUNTIME.cw_bands:
         try:
@@ -161,6 +166,7 @@ async def lifespan(app):
     for ssrc, rec in list(S.recorders.items()):
         rec.stop()
     await S.monitor.stop()
+    await S.falls.stop()
     await S.ft8.stop(save=False)
     await S.ft4.stop(save=False)
     await S.wspr.stop(save=False)
@@ -419,6 +425,12 @@ def _digital_mode_routes(name: str):
             sql, args = sql + " AND band = ?", args + [band]
         return await asyncio.to_thread(S.store.query, sql + " ORDER BY t DESC, band, hz LIMIT ?", args + [min(limit, 50000)])
 
+    @app.get(f"/api/{name}/waterfall", name=f"{name}_waterfall")
+    async def waterfall_(band: str, since: float = 0.0):
+        """The band's waterfall rows after `since` (rxapp/bandfall.py): t (air time of each row's centre) and
+        rows (base64, one byte per bin per row: dB = db_floor + v * db_step)."""
+        return S.falls.get(name, band, since)
+
     @app.get(f"/api/{name}/conversations", name=f"{name}_conversations")
     async def conversations_(hours: float = 1.0, band: Optional[str] = None):
         sql, args = f"SELECT * FROM {name} WHERE t > ?", [time.time() - hours * 3600]
@@ -456,6 +468,12 @@ async def wspr_set(body: Ft8Set):
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
     return S.wspr.info()
+
+
+@app.get("/api/wspr/waterfall")
+async def wspr_waterfall(band: str, since: float = 0.0):
+    """The band's WSPR waterfall rows after `since`, as /api/ft8/waterfall."""
+    return S.falls.get("wspr", band, since)
 
 
 @app.get("/api/wspr/spots")

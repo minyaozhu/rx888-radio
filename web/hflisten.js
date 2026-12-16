@@ -106,10 +106,19 @@
   }
 
   $('hlBtn').addEventListener('click', () => (P.playing ? stop() : play($('hlBand').value)));
-  $('hlBand').addEventListener('change', () => { if (P.playing) play($('hlBand').value); });
+  $('hlBand').addEventListener('change', () => {
+    if (P.playing) play($('hlBand').value);
+    if (window.pageSetBand) pageSetBand($('hlBand').value, 'listen');     // the FT8 / FT4 and WSPR pages keep their bands in step
+  });
+  // the page moves Listen to a band (the FT8 / FT4 page's band sync): retune if it's playing
+  function setBand(band) {
+    if (!bands.some((b) => b.band === band) || $('hlBand').value === band) return;
+    $('hlBand').value = band;
+    if (P.playing) play(band);
+  }
   $('hlVol').addEventListener('input', () => { if (audio.gain) audio.gain.gain.value = +$('hlVol').value; });
   addEventListener('pagehide', () => { if (P.ssrc) fetch(`/api/channels/${P.ssrc}`, {method: 'DELETE', keepalive: true}).catch(() => {}); });
   $('hlBtn').disabled = true;
 
-  window.hfListen = {setBands, play, stop, get freq() { return P.playing ? P.playing.freq : null; }};
+  window.hfListen = {setBands, setBand, play, stop, get freq() { return P.playing ? P.playing.freq : null; }};
 })();
