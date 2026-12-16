@@ -27,6 +27,11 @@ sees it (carrier removed, 250–3200 Hz, normalised).
 world map and one timeline lane per station. Click a message to read it in plain words: here N6DF answering
 TI2SD in Costa Rica with its grid. Stations that never send a grid are placed by call-sign prefix.*
 
+![Band waterfall: 40 m FT8 as the decoder hears it, 0-3000 Hz across, the last 75 s down the page with dashed 15-second slot lines; each decode written on its trace (CQ W7WKR CN97, VE3APT AK6XK RR73, HA7NPU AK6XK -25), coloured by the stage of the contact, and the latest slots' decodes listed by frequency at the right](docs/images/ft8-waterfall.webp)
+
+*The band waterfall on the same page: one band's 3 kHz live, like WSJT-X's, with every decode written on its
+own trace and coloured by where the contact is (CQ, report, roger, 73). Click one to read it.*
+
 ![The Radio tab: four spectrum + waterfall panels. 0–2 MHz zoomed to the AM broadcast band with its stations as bright peaks; the whole 2–30 MHz HF range; FM broadcast and airband from the VHF tuner, greyed because the receiver is on HF and they show their last picture. The spectra are colour-coded persistence displays: the trace coloured by level, a fading purple trail behind it](docs/images/radio-panels.webp)
 
 *The Radio tab (`/#radio`): four panels, each on its own range, live where the receiver is listening (here the
