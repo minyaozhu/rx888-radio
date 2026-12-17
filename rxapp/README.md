@@ -602,7 +602,12 @@ stream; the page's view is untouched):
   floor; it ends 0.7 s after the carrier goes. Only the strongest channel in a cluster counts (a strong carrier
   spills into its neighbours), a cluster lit across 3+ channels with no clear peak is a wide non-voice signal
   and is ignored, and a carrier that never goes away is a spur (keyed 90 % of a minute; ignored for 10 minutes,
-  then looked at again, as a long call or a burst of local noise can look like one). A carrier that comes and goes without voice
+  then looked at again, as a long call or a burst of local noise can look like one). The minute counts the
+  frames in which the channel was in view, not just its own samples: a channel not yet open is only sampled
+  while keyed, so a blip and an ordinary call a minute later used to read as 100 % (issue #1). Leaving the
+  *hf* focus aims the receiver at the session's window again, even when there was no HF window to go to (else
+  the session listened to HF on its VHF grid and filled its 64 channels with shortwave). At 64 channels a new
+  one closes the idle channel heard longest ago, rather than being refused for the rest of the session. A carrier that comes and goes without voice
   (a local stuck transmitter) is left out with the **Ignore … MHz** button under the selected transmission
   (the ignored ones are listed below it; × hears one again). rxapp keeps the list in
   `rxapp_data/voice_ignore.json` (`GET`/`POST /api/voice/ignore {"freq_hz", "ignore"}`) and the session picks a

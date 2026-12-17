@@ -800,6 +800,7 @@ class Session:
         self.last_keyed = {}
         self.peak = {}
         self.history = defaultdict(deque)   # freq -> (t, keyed) for spur detection
+        self.spur_frames = deque()          # (t, lo, hi) of each frame in SPUR_WINDOW: what was in view (duty)
         self.pending = {}             # freq -> (first frame time, consecutive frames) before it counts
         self.frames = queue.Queue()
         self.n_tx = 0
@@ -972,7 +973,10 @@ class Session:
         if f == "hf" and not any(w.band == "hf" for w in self.windows):
             call("POST", "/band", {"band": "hf"})          # no HF window: just put the radio on HF and wait
             return
-        if was == "pause" or not self.allowed(self.win):
+        # from pause (manual tuning) or hf (with no HF window the radio was just put on HF, the window left as it
+        # was): the receiver isn't on the window any more, so aim it again now. Else the session watches the
+        # window's grid while hearing HF, and opens shortwave signals as its channels (64 of them, issue #1).
+        if was in ("pause", "hf") or not self.allowed(self.win):
             nxt = next((i for i in range(len(self.windows)) if self.allowed(self.windows[(self.w + i) % len(self.windows)])), 0)
             self.set_window((self.w + nxt) % len(self.windows))   # now, not at the next quiet moment
 
@@ -1121,9 +1125,11 @@ class Session:
         return near if near is not None and abs(near - f) <= snap else f
 
     def ensure_channel(self, f):
-        if f in self.channels or f in self.spurs or len(self.channels) >= MAX_CHANNELS:
+        if f in self.channels or f in self.spurs:
             return
         if not self.lo <= f <= self.hi:     # outside the window: on VHF rxapp would move the tuner for it
+            return
+        if len(self.channels) >= MAX_CHANNELS and not self.close_quietest():
             return
         prof, win = self.win.profile, self.win
         try:
@@ -1135,9 +1141,27 @@ class Session:
         except Exception as e:
             log.warning("channel %.4f: %s", f / 1e6, e)
             return
-        self.channels[f] = {"ssrc": ch["ssrc"], "rate": ch.get("sample_rate") or 12000, "profile": prof, "band": win.band}
+        self.channels[f] = {"ssrc": ch["ssrc"], "rate": ch.get("sample_rate") or 12000, "profile": prof, "band": win.band,
+                            "opened": time.time()}
         self.audio.wanted.add(ch["ssrc"])
         log.info("new %s channel %.4f MHz (%d)", prof.service, f / 1e6, len(self.channels))
+
+    def close_quietest(self) -> bool:
+        """At MAX_CHANNELS: close the idle channel heard longest ago (or never), so a new one can open. Without
+        this a full session refused every new channel until it ended (64 shortwave signals opened as airband
+        channels did it once, issue #1). False if every channel is keyed right now."""
+        idle = [f for f in self.channels if f not in self.keyed_since]
+        if not idle:
+            return False
+        f = min(idle, key=lambda g: self.last_keyed.get(g, self.channels[g].get("opened", 0.0)))
+        ch = self.channels.pop(f)
+        self.audio.wanted.discard(ch["ssrc"])
+        try:
+            call("DELETE", f"/channels/{ch['ssrc']}")
+        except Exception as e:
+            log.warning("closing %.4f MHz: %s", f / 1e6, e)
+        log.info("%d channels open: closed %.4f MHz, the quietest", MAX_CHANNELS, f / 1e6)
+        return True
 
     def heal(self, now):
         """rxapp restarted (it forgets every channel) or moved the receiver: put back what this session needs.
@@ -1268,6 +1292,10 @@ class Session:
         if hasattr(self, "activity"):
             self.activity.append((t, bool(self.keyed_since)))
         prof = self.win.profile
+        frames = self.__dict__.setdefault("spur_frames", deque())   # (t, lo, hi) of every frame, for the spur check
+        frames.append((t, self.lo, self.hi))
+        while frames and t - frames[0][0] > SPUR_WINDOW:
+            frames.popleft()
         floor = float(np.median(db))
         bins = np.array([self.bin_of[f] for f in self.grid], dtype=int)
         levels = np.array([float(db[max(0, b - 1):b + 2].max()) for b in bins]) - floor
@@ -1324,12 +1352,21 @@ class Session:
                 self.ensure_channel(f)
             self.last_keyed[f] = t
             self.peak[f] = max(self.peak.get(f, -99), hits[f])
-            if t - h[0][0] > SPUR_WINDOW * 0.9 and sum(x for _, x in h) / len(h) > SPUR_FRACTION:
+            if t - h[0][0] > SPUR_WINDOW * 0.9 and self.duty(f, h) > SPUR_FRACTION:
                 self.keyed_since.pop(f, None)
                 self.drop_spur(f)
         for f in list(self.keyed_since):
             if t - self.last_keyed.get(f, t) >= HANG_SEC:
                 self.finish(f, self.keyed_since.pop(f), self.last_keyed[f])
+
+    def duty(self, f, h) -> float:
+        """How much of the time f was keyed, over the frames since its first sample in which it was in view. A
+        frequency with no channel gets a sample only when keyed, so its own samples alone would read 100%: one
+        blip, then an ordinary call a minute later, and a busy channel was dropped as a spur (issue #1). Frames
+        of other windows don't count, so a spur is still caught across the airband windows' rotation."""
+        t0 = h[0][0]
+        seen = sum(1 for t, lo, hi in getattr(self, "spur_frames", ()) if t >= t0 and lo <= f <= hi)
+        return sum(x for _, x in h) / max(len(h), seen)
 
     def finish(self, f, t0, t1):
         peak = self.peak.pop(f, 0.0)

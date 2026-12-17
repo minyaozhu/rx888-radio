@@ -3083,3 +3083,74 @@ def test_vhf_lna_bit_is_set_for_a_fixed_code_and_clear_for_the_chips_agc():
     t._rx = None
     t._set_gains(None, None, lna_cap=4)              # the old API's "ceiling 4" was fixed code 4
     assert t.lna == 4
+
+
+def test_leaving_the_hf_focus_aims_the_receiver_at_the_window_again(tmp_path, monkeypatch):
+    # issue #1: airband windows only, focus hf (the radio just put on HF), then focus cleared: the session kept its
+    # airband window without aiming the receiver, heard HF on the airband grid and filled MAX_CHANNELS with it
+    s = vs.Session.__new__(vs.Session)
+    s.windows = vs.parse_windows("epwa1:vhf:122.0,epwa2:vhf:132.9")
+    s.w, s.focus, s.focus_checked, s.keyed_since, s.last_keyed = 0, None, 0.0, {}, {}
+    moves, calls = [], []
+    monkeypatch.setattr(s, "set_window", lambda w: moves.append(w))
+    monkeypatch.setattr(vs, "call", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(vs, "CONFIG", SimpleNamespace(data_dir=tmp_path))
+    ctl = tmp_path / "voice_control.json"
+    ctl.write_text('{"focus": "hf"}')
+    s.read_focus(10.0)
+    assert calls == [("POST", "/band", {"band": "hf"})] and moves == []      # no HF window: just the radio to HF
+    ctl.write_text('{"focus": null}')
+    s.read_focus(20.0)
+    assert moves == [0]                                                     # back on the airband window, now
+
+
+def test_a_blip_and_a_call_a_minute_later_is_not_a_spur_but_a_steady_carrier_is(monkeypatch):
+    # issue #1: 118.4667 MHz keyed for one frame, then a 3 s call 54 s later, was dropped as a spur in the call's
+    # first second: with no channel open, its history had samples only while keyed (100%)
+    def session():
+        s = vs.Session.__new__(vs.Session)
+        s.windows = [vs.Window("lowband", "hf", 42.6e6, vs.SAFETY)]
+        s.w, s.preload, s.spurs, s.pending, s.channels = 0, [], set(), {}, {}
+        s.keyed_since, s.last_keyed, s.peak = {}, {}, {}
+        s.history = __import__("collections").defaultdict(__import__("collections").deque)
+        s.lo, s.hi = 39e6, 46.6e6
+        s.frames = __import__("queue").Queue()          # the real session's spectrum queue: mustn't be taken over
+        s.grid = np.arange(42.45e6, 42.55e6 + 1, 2.5e3)
+        s.bin_of = {f: i for i, f in enumerate(s.grid)}
+        monkeypatch.setattr(s, "ensure_channel", lambda f: s.channels.setdefault(f, {}))
+        monkeypatch.setattr(s, "finish", lambda *a: None)
+        monkeypatch.setattr(s, "drop_spur", lambda f: s.spurs.add(f))
+        return s
+    quiet = np.full(len(np.arange(42.45e6, 42.55e6 + 1, 2.5e3)), -100.0)
+    on = quiet.copy(); on[20] = -70                                   # 42.5 MHz
+    s = session()
+    for i in range(640):                                              # 64 s at 10 frames/s
+        x = i / 10
+        s.step(1000 + x, on if x < 0.1 or 58 <= x < 61 else quiet)   # a 1-frame blip, then a 3 s call
+    assert 42.5e6 not in s.spurs
+    s = session()
+    for i in range(700):
+        s.step(2000 + i / 10, on)                                     # on all the time
+    assert 42.5e6 in s.spurs
+
+
+def test_a_full_session_closes_its_quietest_channel_for_a_new_one(monkeypatch):
+    # issue #1: at MAX_CHANNELS every new channel was refused for the rest of the session
+    s = vs.Session.__new__(vs.Session)
+    s.windows = vs.parse_windows("approach:vhf:135.7")
+    s.w, s.spurs, s.lo, s.hi = 0, set(), 131.5e6, 139.9e6
+    s.audio = SimpleNamespace(wanted=set())
+    s.channels = {131.6e6 + i * 25e3: {"ssrc": i, "opened": 1.0} for i in range(vs.MAX_CHANNELS)}
+    s.last_keyed = {f: 100.0 + i for i, f in enumerate(s.channels)}
+    oldest, busy = list(s.channels)[0], list(s.channels)[1]
+    s.last_keyed[busy] = 0.0                                 # heard longest ago, but keyed right now
+    s.keyed_since = {busy: 50.0}
+    calls = []
+    monkeypatch.setattr(vs, "call", lambda m, p, b=None: calls.append((m, p)) or {"ssrc": 999})
+    s.ensure_channel(135.0e6)
+    assert ("DELETE", "/channels/0") in calls and oldest not in s.channels and busy in s.channels
+    assert 135.0e6 in s.channels and len(s.channels) == vs.MAX_CHANNELS
+    s.keyed_since = {f: 1.0 for f in s.channels}            # all of them on the air: nothing to close
+    calls.clear()
+    s.ensure_channel(136.0e6)
+    assert 136.0e6 not in s.channels and calls == []
