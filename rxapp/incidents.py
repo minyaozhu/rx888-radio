@@ -13,6 +13,7 @@ type is a guide. Everything is from what the transcriber heard, so expect the od
 """
 
 import re
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .junctions import Junctions, km
@@ -349,6 +350,19 @@ def _better_place(a, b):
         return b
     rank = lambda p: (p["kind"] == "junction", p.get("score", 0), -p["radius_km"])
     return b if rank(b) > rank(a) else a
+
+
+_JX: Optional[Junctions] = None
+
+
+def build_session(d: str, now: Optional[float] = None) -> List[dict]:
+    """build() over a session folder, reading its files itself: rxapp runs this in a process of its own
+    (server.py safety_incidents), so that seconds of grouping don't hold up rxapp's event loop."""
+    global _JX
+    from . import sessions
+    if _JX is None:
+        _JX = Junctions()
+    return build(sessions.transmissions(Path(d)), _JX, now)
 
 
 def build(recs: List[dict], jx: Junctions, now: Optional[float] = None) -> List[dict]:

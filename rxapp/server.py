@@ -7,10 +7,12 @@ Run:  .venv/bin/python -m rxapp          (then open http://127.0.0.1:8090)
 import asyncio
 import json
 import logging
+import multiprocessing
 import os
 import re
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -30,7 +32,8 @@ from .panels import PanelHub
 from .vhf import WINDOW_HZ
 from .bandfall import Fall, Falls
 from .ft8 import FT4, Ft8, conversations
-from .incidents import build as build_incidents
+from . import sessions
+from .incidents import build_session
 from .junctions import Junctions
 from .wspr import WsprMonitor, grid_ll, km_between
 from .cw import CwMonitor
@@ -167,6 +170,8 @@ async def lifespan(app):
         rec.stop()
     await S.monitor.stop()
     await S.falls.stop()
+    if _INC_POOL is not None:
+        _INC_POOL.shutdown(wait=False, cancel_futures=True)
     await S.ft8.stop(save=False)
     await S.ft4.stop(save=False)
     await S.wspr.stop(save=False)
@@ -637,15 +642,7 @@ def _session_dir(base: Path, name: Optional[str]) -> Path:
 
 
 def _jsonl(path: Path):
-    if not path.exists():
-        return []
-    out = []
-    for line in path.read_text().splitlines():
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass                    # a line being written right now
-    return out
+    return sessions.jsonl(path)            # read once, then only what's appended (rxapp/sessions.py)
 
 
 def _session_info(base: Path, session: Optional[str]):
@@ -662,12 +659,7 @@ def _session_info(base: Path, session: Optional[str]):
 
 def _session_transmissions(base: Path, session: Optional[str], after: int):
     """Transmissions in order (index = position); later transcripts (transcripts.jsonl) win."""
-    d = _session_dir(base, session)
-    recs = _jsonl(d / "transmissions.jsonl")
-    better = {r["wav"]: r for r in _jsonl(d / "transcripts.jsonl")}
-    recs = sorted((better.get(r["wav"], r) for r in recs), key=lambda r: r["t0"])
-    return [{"i": i, **{k: r.get(k) for k in ("t0", "t1", "freq_hz", "peak_db", "text", "text_atc", "kind", "band")},
-             "clip": Path(r["wav"]).name} for i, r in enumerate(recs) if i > after]
+    return sessions.transmissions(_session_dir(base, session))[max(after + 1, 0):]
 
 
 def _session_clip(base: Path, session: str, name: str):
@@ -927,7 +919,20 @@ async def p25_clip(session: str, name: str):
     return Response(data, media_type="audio/wav")
 
 
-_INCIDENTS: Dict[tuple, list] = {}
+# Grouping a session into incidents is pure Python and takes seconds for a session days long: in a thread it would
+# hold the interpreter lock that long, starving the event loop, which reads every channel's audio (the socket
+# overflowed: 2-3 s holes on every band, FT8 slots skipped). So it runs in a process of its own, which reads the
+# session's files itself; at most every INCIDENTS_EVERY s while the session grows, one build at a time.
+INCIDENTS_EVERY = 15.0
+_INC: dict = {"key": None, "val": None, "t": 0.0, "fut": None}
+_INC_POOL: Optional[ProcessPoolExecutor] = None
+
+
+def _incidents_pool() -> ProcessPoolExecutor:
+    global _INC_POOL
+    if _INC_POOL is None:
+        _INC_POOL = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+    return _INC_POOL
 
 
 @app.get("/api/safety/incidents")
@@ -936,12 +941,25 @@ async def safety_incidents(session: Optional[str] = None):
     place (a highway junction or a town), track, units, state (open / closed: cleared, cancelled, quiet) and a
     timeline of its transmissions (plates, phone numbers, addresses and names taken out). See rxapp/incidents.py."""
     info = _session_info(SAFETY_DIR, session)
-    recs = _session_transmissions(SAFETY_DIR, info["session"], -1)
+    d = SAFETY_DIR / info["session"]
+    recs = sessions.transmissions(d)
     key = (info["session"], len(recs), recs[-1].get("text") if recs else None, int(time.time() // 60) if info["live"] else 0)
-    if key not in _INCIDENTS:
-        _INCIDENTS.clear()
-        _INCIDENTS[key] = await asyncio.to_thread(build_incidents, recs, S.jx, time.time() if info["live"] else None)
-    return {"session": info["session"], "junctions": bool(S.jx), "incidents": _INCIDENTS[key]}
+    same = _INC["key"] is not None and _INC["key"][0] == key[0]
+    if _INC["key"] != key and _INC["fut"] is None and not (same and time.time() - _INC["t"] < INCIDENTS_EVERY):
+        _INC["fut"] = asyncio.get_running_loop().run_in_executor(
+            _incidents_pool(), build_session, str(d), time.time() if info["live"] else None)
+        _INC["fut_key"] = key
+    fut = _INC["fut"]
+    if fut is not None and (not same or fut.done()):          # another session's (or no) list: wait for this one
+        try:
+            val = await asyncio.shield(fut)
+        finally:
+            if _INC["fut"] is fut:
+                _INC["fut"] = None
+        _INC.update(key=_INC.pop("fut_key", key), val=val, t=time.time())
+        if _INC["key"][0] != key[0]:                          # that was another session's build: now this one
+            return await safety_incidents(session)
+    return {"session": info["session"], "junctions": bool(S.jx), "incidents": _INC["val"] or []}
 
 
 # ---------------------------------------------------------------- receiver focus (voice_session.py reads this)

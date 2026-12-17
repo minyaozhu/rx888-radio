@@ -3027,3 +3027,21 @@ def test_waterfall_rows_wait_for_late_audio_instead_of_leaving_a_gap():
     assert t[-1] - t_first > 11                              # the late audio made rows ...
     assert np.diff(t).max() < 1.01 * fall.hop                # ... and none of it was skipped
 
+
+# ---------------------------------------------------------------- session files read once (rxapp/sessions.py)
+def test_session_files_are_read_once_then_only_what_is_appended(tmp_path):
+    from rxapp import sessions
+    d = tmp_path / "20261216-000000"
+    d.mkdir()
+    tx = d / "transmissions.jsonl"
+    tx.write_text(_json.dumps({"wav": "a.wav", "t0": 2, "text": "one"}) + "\n" + '{"wav": "b.wav", "t0": 1')   # 2nd being written
+    assert [r["clip"] for r in sessions.transmissions(d)] == ["a.wav"]
+    with open(tx, "a") as f:
+        f.write(', "text": "two"}\n')
+    got = sessions.transmissions(d)
+    assert [(r["i"], r["clip"], r["text"]) for r in got] == [(0, "b.wav", "two"), (1, "a.wav", "one")]
+    assert sessions.transmissions(d) is got                                   # unchanged files: kept
+    (d / "transcripts.jsonl").write_text(_json.dumps({"wav": "a.wav", "t0": 2, "text": "ONE"}) + "\n")
+    assert [r["text"] for r in sessions.transmissions(d)] == ["two", "ONE"]   # a later transcript wins
+    tx.write_text(_json.dumps({"wav": "c.wav", "t0": 5}) + "\n")              # replaced: read again
+    assert [r["clip"] for r in sessions.transmissions(d)] == ["c.wav"]

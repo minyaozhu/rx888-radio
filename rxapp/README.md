@@ -360,6 +360,13 @@ session's FM channels (safety, UHF, marine, APRS) now ask for a 3 / 1 dB squelch
 API: `GET /api/safety?session=`, `GET /api/safety/transmissions?session=&after=`, `GET /api/safety/incidents?session=`,
 `GET /api/safety/clip/{session}/{wav}`.
 
+A session runs for days (31,000 transmissions, 9.8 MB of `transmissions.jsonl` after three), and the pages poll
+every second, so rxapp keeps it light on its event loop, which also reads every channel's audio:
+`rxapp/sessions.py` reads each session file once and then only the lines appended, and the incidents (seconds of
+pure Python for a long session) are built in a worker process of their own, at most every 15 s while the session
+grows. Built in a thread, they held the interpreter lock long enough for the audio socket to overflow: 2–3 s holes
+on every band, every few seconds, while the Public Safety page was open (FT8 slots skipped, gaps in the waterfall).
+
 The junction table is rebuilt from an OpenStreetMap extract (a minute, no server involved):
 `curl -LO https://download.geofabrik.de/north-america/us/california/norcal-latest.osm.pbf` (655 MB; keep it in
 `rxapp_data/osm/`), `pip install osmium`, then `python -m rxapp.junctions --pbf rxapp_data/osm/norcal-latest.osm.pbf`.
