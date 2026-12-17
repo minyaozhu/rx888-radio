@@ -915,7 +915,7 @@ def test_ssb_channels_and_passband():
 def test_ssb_check_skips_channels_a_band_search_covered():
     from rxapp import server
     from rxapp.jobs import BANDS
-    d = ssb.channels(64.8e6)
+    d = ssb.channels(server.CONFIG.max_freq_hz)               # as _ssb_items does (half the ADC rate)
     for h in d["ham_bands"]:                             # the edges the band search uses
         assert (h["lo_hz"], h["hi_hz"]) == (BANDS[h["band"]].start_hz, BANDS[h["band"]].stop_hz)
     b20 = BANDS["20m"]
