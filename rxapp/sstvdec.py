@@ -87,19 +87,31 @@ MIN_LINES = 24                # syncs that must match for a picture
 MAX_GAP = 16                  # lines without a fitting sync that still don't split a picture
 
 
+def _fft(fn, *a):
+    """scipy FFT on all cores, or on one if its thread pool is down: scipy shuts the pool while the process
+    forks (rxapp starting a subprocess), and an FFT asked for then fails with "Work item submitted after
+    shutdown" (seen in the live preview, issue #1)."""
+    try:
+        return fn(*a, workers=-1)
+    except RuntimeError as e:
+        if "after shutdown" not in str(e):
+            raise
+        return fn(*a, workers=1)
+
+
 def _bandpass(x, rate, lo, hi):
     n = len(x)
     m = sfft.next_fast_len(n, real=True)                 # an awkward length makes the FFT many times slower
-    spec = sfft.rfft(x, m, workers=-1)
+    spec = _fft(sfft.rfft, x, m)
     f = np.fft.rfftfreq(m, 1 / rate)
     spec[(f < lo) | (f > hi)] = 0
-    return sfft.irfft(spec, m, workers=-1)[:n]
+    return _fft(sfft.irfft, spec, m)[:n]
 
 
 def _analytic(x):
     n = len(x)
     m = sfft.next_fast_len(n)
-    X = sfft.fft(x, m, workers=-1)
+    X = _fft(sfft.fft, x, m)
     h = np.zeros(m)
     h[0] = 1
     if m % 2 == 0:
@@ -107,7 +119,7 @@ def _analytic(x):
         h[1:m // 2] = 2
     else:
         h[1:(m + 1) // 2] = 2
-    return sfft.ifft(X * h, workers=-1)[:n]
+    return _fft(sfft.ifft, X * h)[:n]
 
 
 def _smooth(x, n):

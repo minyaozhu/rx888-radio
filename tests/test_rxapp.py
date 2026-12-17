@@ -3183,3 +3183,20 @@ def test_a_phone_band_search_leaves_out_the_data_modes_in_it():
     s.store = SimpleNamespace(add_scan=lambda *a: 1, event=lambda *a, **k: None)
     hits = s._result("40m", band, freqs, db, 20, 100.0, 8.0)["hits"]
     assert [round(h["freq_hz"] / 1e3, 1) for h in hits] == [7090.0]
+
+
+def test_sstv_ffts_fall_back_to_one_thread_while_scipys_pool_is_down():
+    from rxapp import sstvdec
+    seen = []
+
+    def fft(x, m, workers):
+        seen.append(workers)
+        if workers != 1:
+            raise RuntimeError("Work item submitted after shutdown")
+        return np.asarray(x)
+    assert list(sstvdec._fft(fft, [1, 2], 2)) == [1, 2] and seen == [-1, 1]
+
+    def other(x, m, workers):
+        raise RuntimeError("something else")
+    with pytest.raises(RuntimeError, match="something else"):
+        sstvdec._fft(other, [1], 1)
