@@ -363,6 +363,7 @@ class _FakeRx:
     def clkb_on(self, *a): self._io()
     def r828d_init(self): self._io()
     def set_lna_agc(self, *a): self._io()
+    def _wr_mask(self, *a): self._io()
     def set_mixer_agc(self, *a): self._io()
     def set_lna_gain(self, *a): self._io()
     def set_mixer_gain(self, *a): self._io()
@@ -2524,12 +2525,12 @@ def test_tv_holds_the_tuner_against_other_features_when_it_cant_let_go():
 
 
 
-def test_tv_sets_the_tuner_agc_ceiling_while_it_holds_the_tuner_and_0_after(tmp_path, monkeypatch):
-    """TV sets its tuner AGC ceiling when it takes the tuner (0: 4 overloaded the ADC when a strong signal came) and
-    puts it back to 0, the voice session's setting, when it lets go."""
+def test_tv_sets_its_lna_code_while_it_holds_the_tuner_and_the_setting_after(tmp_path, monkeypatch):
+    """TV fixes the tuner's LNA code when it takes the tuner (0: 4 overloaded the ADC when a strong signal came) and
+    puts back settings.json's vhf_lna, the voice session's setting, when it lets go."""
     from rxapp import tv as T
     monkeypatch.setattr(T, "PAUSE_SETTLE_SEC", 0)
-    monkeypatch.setattr(T, "TUNER_AGC_CEILING", 4)
+    monkeypatch.setattr(T, "TUNER_LNA_CODE", 4)
     gains, moves = [], []
 
     async def set_gains(lna, mixer, lna_cap=None, mixer_cap=None):
@@ -2543,9 +2544,9 @@ def test_tv_sets_the_tuner_agc_ceiling_while_it_holds_the_tuner_and_0_after(tmp_
     tv = T.Tv(radio, SimpleNamespace(sweeping=False), tmp_path, get_focus=lambda: focus[0],
               set_focus=lambda f: focus.__setitem__(0, f))
     asyncio.run(tv._take_tuner(T.channel_center_hz(36)))
-    assert gains[-1] == (None, None, 4, 4)
+    assert gains[-1] == (4, None, None, 0)
     asyncio.run(tv._give_back())
-    assert gains[-1] == (None, None, 0, 0) and moves[-1] == 773.45e6 and focus[0] == "p25"
+    assert gains[-1] == (T.RUNTIME.vhf_lna, None, None, 0) and moves[-1] == 773.45e6 and focus[0] == "p25"
 
 
 def test_another_tab_tuning_stops_the_tv_and_takes_the_tuner(tmp_path, monkeypatch):
@@ -2760,6 +2761,15 @@ def test_vhf_lock_check_sets_the_pll_again_when_it_drifts_out_of_lock():
     assert t._check_lock() is True and calls == [773450000] and t.relocks == 1
     t._rx.locked_now = True
     assert t._check_lock() is True and calls == [773450000] and t.relocks == 1
+    t._rx = type("OldPatchRX", (), {"r828d_set_freq": RX.r828d_set_freq})()   # a clone patched before pll_locked
+    assert t._check_lock() is None and calls == [773450000]             # skipped, not an AttributeError
+
+
+def test_shipped_ka9q_patch_has_what_rxapp_calls_on_the_vhf_tuner():
+    # rxapp/vhf.py calls these on ka9q-radio's rx888_vhf.RX888; the ones that upstream lacks must be in the patch
+    # users apply (a method only in a local clone passed the tests with the fake tuner, and crashed for others)
+    patch = (Path(__file__).parent.parent / "ka9q" / "ka9q-radio-macos.patch").read_text()
+    assert "+    def pll_locked(self):" in patch
 
 
 def test_service_dwell_switches_airband_windows_sooner(monkeypatch):
@@ -3045,3 +3055,31 @@ def test_session_files_are_read_once_then_only_what_is_appended(tmp_path):
     assert [r["text"] for r in sessions.transmissions(d)] == ["two", "ONE"]   # a later transcript wins
     tx.write_text(_json.dumps({"wav": "c.wav", "t0": 5}) + "\n")              # replaced: read again
     assert [r["clip"] for r in sessions.transmissions(d)] == ["c.wav"]
+
+
+def test_vhf_lna_bit_is_set_for_a_fixed_code_and_clear_for_the_chips_agc():
+    # R828D reg 0x05 bit 4 = 1 holds the LNA at the code; 0 is its AGC (the opposite of the mixer's bit, and of
+    # upstream rx888_vhf's set_lna_agc). The default (vhf_lna 0) must stay fixed code 0: the AGC overloads the ADC here.
+    from rxapp import vhf as V
+    from rxapp.config import parse_lna
+    writes = []
+
+    class RX:
+        def set_lna_gain(self, g): writes.append(("lna_gain", g))
+        def _wr_mask(self, reg, val, mask): writes.append((hex(reg), val & mask))
+        def set_mixer_gain(self, g): writes.append(("mixer_gain", g))
+        def set_mixer_agc(self, on): writes.append(("mixer_agc", on))
+
+    t = V.VhfTuner() if hasattr(V, "VhfTuner") else next(c for c in vars(V).values()
+                                                         if isinstance(c, type) and hasattr(c, "_apply_gains"))()
+    t.lna = parse_lna(0)
+    t._apply_gains(RX())
+    assert ("lna_gain", 0) in writes and ("0x5", 0x10) in writes and ("mixer_agc", True) in writes
+    writes.clear()
+    t.lna = parse_lna("auto")
+    t._apply_gains(RX())
+    assert ("0x5", 0x00) in writes
+    writes.clear()
+    t._rx = None
+    t._set_gains(None, None, lna_cap=4)              # the old API's "ceiling 4" was fixed code 4
+    assert t.lna == 4

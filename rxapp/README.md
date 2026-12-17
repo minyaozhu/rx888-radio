@@ -109,8 +109,27 @@ these as `vhf.relocks`.
 
 Channels keep their real frequency and band; rxapp maps them, flips and relabels the spectrum, and moves
 the tuner when you tune outside its ±4.2 MHz window (channels outside the window pause until it returns).
-The tuner's LNA and mixer run on their own AGC with the IF VGA at 6 (adjustable, "Tuner gain"); radiod's
-RF AGC then holds the ADC at about −20 dBFS. Expect a burst of ADC overloads for a second or two right
+The tuner's LNA runs at a fixed gain code (`"vhf_lna"` in `rxapp_data/settings.json`, 0 by default) and its
+mixer on its own AGC, with the IF VGA at 6 (adjustable, "Tuner gain"); radiod's RF AGC then holds the ADC at
+about −20 dBFS.
+
+**The LNA: fixed code 0, or `"auto"` at a quiet site.** The R828D's two AGC bits are opposite ways round: the
+LNA's (reg 0x05 bit 4) is 1 = fixed at the code, 0 = the chip's AGC; the mixer's (0x07 bit 4) is 1 = AGC.
+ka9q-radio's `rx888_vhf.py` has the LNA's backwards, so until Dec 2026 rxapp's "LNA AGC" was really the LNA
+fixed at code 0, its lowest gain, as a tester found (issue #1); `rxapp/vhf.py` now writes the bit
+itself and `ka9q/ka9q-radio-macos.patch` fixes the driver. Measured on FM stations, the level follows the code
+with the bit set (−70 / −47 / −28 dB at 0 / 8 / 15) and holds at −29 dB with the AGC, so the AGC runs the LNA
+~40 dB hotter than code 0. That suits a quiet site (the tester's: airband 46 transmissions in 30 min
+instead of 2, APRS 67 packets instead of 10). In the Bay it floods the ADC, overloads in 15 s:
+
+| window | fixed code 0 (the default) | the chip's LNA AGC |
+|---|---:|---:|
+| FM, 100 MHz | 0 | 36.6 million |
+| airband, 120.6 MHz | 0 | 0 |
+| P25, 773.45 MHz | 74 thousand | 13.1 million |
+
+So the default stays code 0 (unchanged); set `"vhf_lna": "auto"` (or a code 1–15) where signals are weaker, and
+watch `ad_over` in `/api/health`. `POST /api/vhf/tuner_gain {"lna": null}` tries the AGC until the next start. Expect a burst of ADC overloads for a second or two right
 after switching to VHF while radiod's AGC settles. Channels that stop producing audio for 5 s (seen once,
 right after a switch) are re-created automatically, except one whose SNR squelch is shut (an FM channel where
 nothing is on the air sends no audio; re-creating it every 6 s, as happened for 12 hours, changes nothing).
@@ -711,13 +730,14 @@ centred on the IF (complex float, ±3.2 MHz filter). From there, one process eac
 - **Tuner gain.** TV kept losing lock for 15–25 s every minute or two on a clean, steady signal. Saving the IQ
   around a loss and replaying it showed why: the channel sat only 2–4 dB above the point where 8VSB decoding
   fails (about 22 dB over the noise; failure at 18–20 dB), and now and then dropped 2–4 dB across the whole
-  channel in a third of a second while the noise stayed put. The noise is set after the R828D's LNA and mixer,
-  whose AGC ran with its gain code (which it treats as a ceiling) at 0, the init value. Raising the ceiling to 4
-  while TV held the tuner took channel 36's errors from 0.73% to 0.01% in a minute, but over an hour it only cut
-  the losses from about 36 to about 21 an hour, and then a strong signal overloaded the ADC (37 million samples)
-  and TV gave up. So the ceiling stays 0 (`TUNER_AGC_CEILING`); the real fix is more signal (antenna aimed at the
-  transmitters, or a preamp). Fixed gain instead of AGC overloaded the ADC too.
-  `POST /api/vhf/tuner_gain {lna, mixer, lna_cap, mixer_cap}` sets it by hand for tests (not saved).
+  channel in a third of a second while the noise stayed put. The noise is set after the R828D's LNA and mixer;
+  the LNA is fixed at code 0 (what was thought to be an AGC "ceiling" was the fixed gain: see the VHF section).
+  Code 4 while TV held the tuner took channel 36's errors from 0.73% to 0.01% in a minute, but over an hour it
+  only cut the losses from about 36 to about 21 an hour, and then a strong signal overloaded the ADC (37 million
+  samples) and TV gave up. So TV keeps code 0 (`TUNER_LNA_CODE`) and puts back `vhf_lna` when it lets go; the
+  real fix is more signal (antenna aimed at the transmitters, or a preamp).
+  `POST /api/vhf/tuner_gain {lna, mixer, mixer_cap}` sets it by hand for tests (not saved; `lna_cap`, the old
+  name, is taken as a fixed LNA code).
 - **Giving up.** After 5 demodulator restarts in a row TV shows "the demodulator keeps failing" and gives the
   tuner back, so the voice session resumes without anyone pressing Stop.
 - **Sound in step with the picture.** An AC-3 frame lost to reception leaves a 32 ms hole in the sound's
@@ -794,8 +814,8 @@ centred on the IF (complex float, ±3.2 MHz filter). From there, one process eac
 
 ## Known limits
 
-- **VHF tuner gain** is one IF VGA setting plus the chip's own LNA/mixer AGC; there's no manual LNA control
-  in the UI yet. Very strong local signals may need a lower "Tuner gain".
+- **VHF tuner gain** is one IF VGA setting in the UI; the LNA (fixed code or AGC) is set in `settings.json`
+  (`vhf_lna`), not in the UI yet. Very strong local signals may need a lower "Tuner gain".
 - **WFM is mono** (radiod's `wfm` preset with `mono = yes`); no RDS.
 - **Transcription needs a one-time macOS permission.** Watches with *transcribe* call the Malahit toolkit's
   `Transcribe.app`; run it once from Terminal and allow Speech Recognition:

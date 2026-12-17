@@ -35,7 +35,7 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 
 from .addr import maddr
-from .config import ROOT
+from .config import ROOT, RUNTIME
 from .spectrum import LIVE_VHF_SPAN
 
 log = logging.getLogger("tv")
@@ -54,10 +54,12 @@ NO_DATA_SEC = 10.0           # no transport stream for this long: radiod restart
 TS = 188
 PILOT_OFFSET_HZ = 309_441    # the 8VSB pilot: this far above the channel's lower edge
 ENCODING_F16 = 6              # radiod's F16LE: half the bytes of F32LE, same decoding offline (tv_iq.to_f32)
-TUNER_AGC_CEILING = 0         # the R828D's LNA/mixer AGC ceiling while TV holds the tuner. 4 took channel 36's errors
-                              # from 0.73% to 0.01% in a minute, but over an hour it cut losses only from ~36 to ~21
-                              # an hour, then a strong signal overloaded the ADC (37M samples) and TV gave up. Kept
-                              # at 0, the voice session's setting; POST /api/vhf/tuner_gain tries others by hand.
+TUNER_LNA_CODE = 0            # the R828D's LNA gain code while TV holds the tuner (fixed: see rxapp/vhf.py; this
+                              # was once called an AGC "ceiling", but the LNA bit was the wrong way round and the
+                              # code was the fixed gain all along). 4 took channel 36's errors from 0.73% to 0.01% in
+                              # a minute, but over an hour it cut losses only from ~36 to ~21 an hour, then a strong
+                              # signal overloaded the ADC (37M samples) and TV gave up. POST /api/vhf/tuner_gain
+                              # tries others by hand.
 ENCODING = 4                  # F32LE. F16LE is kept as an option but not used: TV lost lock far more often
                               # the evening it was tried (see README, CPU)
 
@@ -428,11 +430,11 @@ class Tv:
             await self.radio.switch_band("vhf", center_hz, by="tv")
         else:
             await self.radio.move_tuner(center_hz, by="tv")
-        await self._tuner_gain(TUNER_AGC_CEILING)
+        await self._tuner_gain(TUNER_LNA_CODE)
 
-    async def _tuner_gain(self, ceiling: int):
+    async def _tuner_gain(self, lna):
         try:
-            await self.radio.vhf.set_gains(None, None, ceiling, ceiling)
+            await self.radio.vhf.set_gains(lna, None, None, 0)        # mixer: its AGC from code 0, as usual
         except Exception as e:
             log.warning("tv: tuner gain: %s", e)
 
@@ -442,7 +444,7 @@ class Tv:
         self.radio.held_by = None
         self.held = False
         band, center = self.home or ("vhf", None)
-        await self._tuner_gain(0)                       # the tuner's usual setting, for the voice session
+        await self._tuner_gain(RUNTIME.vhf_lna)         # the tuner's usual setting, for the voice session
         try:
             if band == "hf":
                 await self.radio.switch_band("hf")

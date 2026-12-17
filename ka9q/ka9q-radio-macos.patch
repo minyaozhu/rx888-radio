@@ -1,8 +1,41 @@
 diff --git a/rx888_vhf_demo/rx888_vhf.py b/rx888_vhf_demo/rx888_vhf.py
-index ec6f819..33d9db2 100644
+index ec6f819..72d0e65 100644
 --- a/rx888_vhf_demo/rx888_vhf.py
 +++ b/rx888_vhf_demo/rx888_vhf.py
-@@ -375,9 +375,9 @@ class RX888:
+@@ -70,9 +70,10 @@ SI_CLK2      = 18                # CLK2 control (bit7 = power-down)
+ # [tune]/[bw] = a runtime function (set_freq/set_pll/set_mux/set_bandwidth)
+ # rewrites this register before it's used, so the seed only fixes the bits
+ # those masked writes leave untouched; the rest are set-once config.
+-# AGC polarity (bench-confirmed on RX888 mk2): 0x05[4] and 0x07[4] are both
+-# 1=auto / 0=manual, so init leaves LNA AGC off (0x05 bit4=0) and mixer AGC
+-# on (0x07 bit4=1).
++# AGC polarity (measured on RX888 mk2, and as the ExtIO_sddc r82xx driver
++# has it): the two bits are opposite. LNA 0x05[4]: 1 = manual (gain fixed at
++# the code), 0 = AGC. Mixer 0x07[4]: 1 = AGC, 0 = manual. So init leaves both
++# on their AGC (0x05 bit4=0, 0x07 bit4=1).
+ R828D_INIT_BASE = 0x05
+ # Old opaque form, kept for reference:
+ # R828D_INIT = [
+@@ -80,7 +81,7 @@ R828D_INIT_BASE = 0x05
+ #     0x80,0x31,0x0F,0x00,0xC0,0x30,0x48,0xEC,0x60,0x00,0x24,0xDD,0x0E,0x40,
+ # ]
+ R828D_INIT = [
+-    0x80,  # 0x05 LNA   [tune] gain/mode + Air/Cable; loop-through off, manual, AGC off
++    0x80,  # 0x05 LNA   [tune] gain/mode + Air/Cable; loop-through off, LNA AGC on (bit4=0)
+     0x13,  # 0x06       power-det1 on, det3 off, filter-gain 0 dB, LNA power 3
+     0x70,  # 0x07 Mixer [tune] gain/sideband; mixer on, AGC auto (on)
+     0xC0,  # 0x08       mixer buffer on, low current, image-gain trim 0
+@@ -338,7 +339,8 @@ class RX888:
+         pll_ref = self.ref_hz                         # the reference we programmed on CLKB
+         self._wr_mask(0x10, 0x00, 0x10)               # refdiv2 = 0
+         self._wr_mask(0x1A, 0x00, 0x0C)               # PLL autotune 128 kHz
+-        self._wr_mask(0x12, 0x80, 0xE0)               # VCO current min (0x80)
++        self._wr_mask(0x12, 0x60, 0xE0)               # VCO current max from the start (Airspy / the R820T heat fix:
++                                                      # a hot VCO drifts out of lock at the low current)
+ 
+         mix_div, div_num, found = 2, 0, False
+         while mix_div <= 64:
+@@ -375,9 +377,9 @@ class RX888:
          self._wr(0x16, sdm >> 8)                       # sdm hi
          self._wr(0x15, sdm & 0xFF)                     # sdm lo
  
@@ -13,6 +46,38 @@ index ec6f819..33d9db2 100644
              if self._rd(0x00, 3)[2] & 0x40:           # lock = reg 0x02 logical b6 (reads are logical-order)
                  locked = True; break
              self._wr_mask(0x12, 0x60, 0xE0)           # bump VCO current to max, retry
+@@ -386,6 +388,10 @@ class RX888:
+               f"nint={nint} sdm={sdm} lock={'YES' if locked else 'NO'}")
+         return locked
+ 
++    def pll_locked(self):
++        """Read the PLL lock bit now (reg 0x02 logical b6) without retuning."""
++        return bool(self._rd(0x00, 3)[2] & 0x40)
++
+     # ── R828D standby (port of r82xx_standby) ─────────────────────────────
+     def r828d_standby(self):
+         # Old opaque form, kept for reference:
+@@ -437,8 +443,9 @@ class RX888:
+ 
+     # ── AGC control ───────────────────────────────────────────────────────
+     def set_lna_agc(self, on):
+-        """Set LNA AGC (reg 0x05 bit 4). When on, chip controls LNA gain."""
+-        self._wr_mask(0x05, 0x10 if on else 0x00, 0x10)
++        """Set LNA AGC (reg 0x05 bit 4, 0 = AGC, 1 = manual: the opposite of the mixer's bit).
++        When on, chip controls LNA gain."""
++        self._wr_mask(0x05, 0x00 if on else 0x10, 0x10)
+ 
+     def set_mixer_agc(self, on):
+         """Set mixer AGC (reg 0x07 bit 4). When on, chip controls mixer gain."""
+@@ -447,7 +454,7 @@ class RX888:
+     def get_agc(self):
+         """Read AGC state from shadow registers."""
+         return {
+-            'lna':   bool(self.regs.get(0x05, 0) & 0x10),
++            'lna':   not (self.regs.get(0x05, 0) & 0x10),   # LNA: bit clear = AGC
+             'mixer': bool(self.regs.get(0x07, 0) & 0x10),
+         }
+ 
 diff --git a/src/avahi.c b/src/avahi.c
 index 775390b..4945267 100644
 --- a/src/avahi.c

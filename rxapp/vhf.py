@@ -42,14 +42,14 @@ class Vhf:
         self.locked = None
         self._rx = None
         self._lock = threading.Lock()
-        # the tuner's first two stages: None = the chip's own AGC (the default), or a fixed gain code 0-15
-        self.lna: Optional[int] = None
+        # the tuner's first two stages: a fixed gain code 0-15, or None for the chip's own AGC.
+        # LNA: settings.json vhf_lna, fixed 0 by default (the chip's AGC overloads the ADC on strong signals: see
+        # config.py). Mixer: its AGC, with gain code mixer_cap (the code it starts from).
+        self.lna: Optional[int] = RUNTIME.vhf_lna
         self.mixer: Optional[int] = None
-        # with the AGC on, the gain code still matters: the chip treats it as a ceiling (measured: code 15 under
-        # AGC gave ~20 dB more out of the tuner than code 0, the init value)
-        self.lna_cap = 0
         self.mixer_cap = 0
         self.relocks = 0                 # times the lock check found the PLL unlocked and set it again
+        self._warned_old_patch = False
 
     # -- frequency mapping ---------------------------------------------------
     def to_if(self, rf_hz: float) -> float:
@@ -129,6 +129,12 @@ class Vhf:
         with self._lock:
             if self._rx is None or not self.active or self.center_hz is None:
                 return None
+            if not hasattr(self._rx, "pll_locked"):           # a ka9q-radio clone patched before pll_locked was added
+                if not self._warned_old_patch:
+                    self._warned_old_patch = True
+                    log.warning("VHF lock check off: tools/ka9q-radio lacks pll_locked(); re-apply "
+                                "ka9q/ka9q-radio-macos.patch (see ka9q/README.md)")
+                return None
             if self._rx.pll_locked():
                 self.locked = True
                 return True
@@ -157,18 +163,22 @@ class Vhf:
         log.info("VHF off, back to HF")
 
     def _apply_gains(self, rx):
-        # AGC bits: 1 = the chip sets the gain (bench-confirmed polarity, see rx888_vhf.R828D_INIT)
-        rx.set_lna_gain(self.lna_cap if self.lna is None else self.lna)
-        rx.set_lna_agc(self.lna is None)
+        # The two AGC bits are opposite ways round. LNA, reg 0x05 bit 4: 1 = gain fixed at the code, 0 = the chip's
+        # AGC (measured on FM stations: with the bit set the level follows the code, -70/-47/-28 dB at 0/8/15; with
+        # it clear it holds at -29 whatever the code; the ExtIO_sddc r82xx driver agrees). Mixer, reg 0x07 bit 4:
+        # 1 = AGC. Written here rather than with set_lna_agc(), which upstream has backwards (fixed in
+        # ka9q/ka9q-radio-macos.patch; a clone patched before then would invert it).
+        rx.set_lna_gain(0 if self.lna is None else self.lna)
+        rx._wr_mask(0x05, 0x00 if self.lna is None else 0x10, 0x10)
         rx.set_mixer_gain(self.mixer_cap if self.mixer is None else self.mixer)
         rx.set_mixer_agc(self.mixer is None)
 
     def _set_gains(self, lna, mixer, lna_cap=None, mixer_cap=None):
         with self._lock:
+            if lna is None and lna_cap is not None:   # the old API's "AGC with ceiling N" was really fixed code N
+                lna = lna_cap
             self.lna = None if lna is None else max(0, min(15, int(lna)))
             self.mixer = None if mixer is None else max(0, min(15, int(mixer)))
-            if lna_cap is not None:
-                self.lna_cap = max(0, min(15, int(lna_cap)))
             if mixer_cap is not None:
                 self.mixer_cap = max(0, min(15, int(mixer_cap)))
             if self._rx is not None and self.active:
@@ -177,7 +187,7 @@ class Vhf:
                 except (usb.core.USBError, SystemExit, OSError) as e:
                     log.warning("VHF tuner gain: %s", e)
                     self._drop_handle()
-        log.info("VHF tuner gain: LNA %s, mixer %s", f"auto (code {self.lna_cap})" if self.lna is None else self.lna,
+        log.info("VHF tuner gain: LNA %s, mixer %s", "AGC" if self.lna is None else f"fixed {self.lna}",
                  f"auto (code {self.mixer_cap})" if self.mixer is None else self.mixer)
 
     def _set_vga(self, vga):
@@ -207,12 +217,12 @@ class Vhf:
 
     async def set_gains(self, lna: Optional[int], mixer: Optional[int], lna_cap: Optional[int] = None,
                         mixer_cap: Optional[int] = None):
-        """Fix the tuner's LNA and/or mixer gain (code 0-15), or None to leave it to the chip's AGC, which then
-        uses lna_cap / mixer_cap (0-15; None keeps the current one) as its ceiling."""
+        """Fix the tuner's LNA and/or mixer gain (code 0-15), or None for the chip's AGC. lna_cap (the old API)
+        means a fixed LNA code; mixer_cap is the code the mixer's AGC starts from (None keeps it)."""
         await asyncio.to_thread(self._set_gains, lna, mixer, lna_cap, mixer_cap)
 
     def info(self):
         return {"active": self.active, "center_hz": self.center_hz, "if_hz": self.if_hz,
                 "locked": self.locked, "relocks": self.relocks, "window_hz": WINDOW_HZ, "vga": RUNTIME.vga,
-                "lna": f"auto/{self.lna_cap}" if self.lna is None else self.lna,
+                "lna": "auto" if self.lna is None else self.lna,
                 "mixer": f"auto/{self.mixer_cap}" if self.mixer is None else self.mixer}

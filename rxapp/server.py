@@ -316,10 +316,10 @@ class VhfGain(BaseModel):
 
 
 class TunerGain(BaseModel):
-    lna: Optional[int] = None          # None: the tuner chip's AGC
+    lna: Optional[int] = None          # a fixed code 0-15; None: the tuner chip's AGC
     mixer: Optional[int] = None
-    lna_cap: Optional[int] = None      # with the AGC on: its ceiling, 0-15 (None: unchanged)
-    mixer_cap: Optional[int] = None
+    lna_cap: Optional[int] = None      # the old API: a fixed LNA code (it was never an AGC ceiling)
+    mixer_cap: Optional[int] = None    # the code the mixer's AGC starts from (None: unchanged)
 
 
 class HfGainSet(BaseModel):
@@ -378,8 +378,8 @@ async def vhf_gain(body: VhfGain):
 
 @app.post("/api/vhf/tuner_gain")
 async def vhf_tuner_gain(body: TunerGain):
-    """The R828D's LNA and mixer gain: a fixed code 0-15 each, or null for the chip's own AGC (the default).
-    Not saved: rxapp starts with both on AGC."""
+    """The R828D's LNA and mixer gain: a fixed code 0-15 each, or null for the chip's own AGC. Not saved: rxapp
+    starts with the LNA at settings.json's vhf_lna (fixed 0 unless set to "auto") and the mixer on its AGC."""
     await S.radio.vhf.set_gains(body.lna, body.mixer, body.lna_cap, body.mixer_cap)
     return S.radio.vhf.info()
 
