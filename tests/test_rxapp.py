@@ -57,6 +57,21 @@ def test_grid_scan_finds_carriers_on_channel_grid():
     assert hits[0][1] == pytest.approx(60, abs=0.1)
 
 
+def test_fm_scan_on_a_100_khz_raster_drops_a_strong_stations_sidebands():
+    # issue #1 (Europe): 100.7 / 100.8 / 100.9 MHz with 100.8 strong: its sidebands read as two weaker stations.
+    # A real neighbour within 20 dB stays, and the 200 kHz raster (US) is left as it was.
+    from rxapp.jobs import Band
+    eu = Band("fm", 87.5e6, 108e6, 100e3, "wfm", band="vhf")
+    freqs = 100e6 + np.arange(-2000, 2000) * 2500.0
+    db = _fake_band(freqs, [(100.7e6, -95), (100.8e6, -65), (100.9e6, -96), (103.3e6, -80), (103.4e6, -90)])
+    got = {round(f / 1e5) / 10 for f, _ in Scanner._grid_hits(eu, freqs, db, floor=-120.0, min_snr=8)}
+    assert got == {100.8, 103.3, 103.4}                    # 103.4 is only 10 dB down: a station of its own
+    us = Band("fm", 87.9e6, 107.9e6, 200e3, "wfm", band="vhf")
+    db = _fake_band(freqs, [(100.7e6, -65), (100.9e6, -95)])
+    got = {round(f / 1e5) / 10 for f, _ in Scanner._grid_hits(us, freqs, db, floor=-120.0, min_snr=8)}
+    assert got == {100.7, 100.9}
+
+
 def test_peak_scan_merges_one_ssb_signal():
     freqs = 7.2e6 + (np.arange(2048) - 1024) * 100.0
     db = _fake_band(freqs, [])
@@ -3154,3 +3169,17 @@ def test_a_full_session_closes_its_quietest_channel_for_a_new_one(monkeypatch):
     calls.clear()
     s.ensure_channel(136.0e6)
     assert 136.0e6 not in s.channels and calls == []
+
+
+def test_a_phone_band_search_leaves_out_the_data_modes_in_it():
+    # issue #1: in Region 1, 40 m phone (from 7.053 MHz) holds FT8 at 7.074 and JS8 at 7.078, and the SSB page's
+    # strongest "voice" hits were FT8; a real SSB signal beside them is still found
+    from rxapp.jobs import Band, digital_mask
+    assert list(digital_mask([7.0745e6, 7.0795e6, 5.3585e6, 7.090e6, 7.150e6])) == [True, True, True, False, False]
+    band = Band("40m", 7.053e6, 7.2e6, 0, "lsb")
+    freqs = 7.1265e6 + (np.arange(2048) - 1024) * 100.0
+    db = _fake_band(freqs, [(7.0755e6, -50), (7.0790e6, -55), (7.0900e6, -70)])
+    s = Scanner.__new__(Scanner)
+    s.store = SimpleNamespace(add_scan=lambda *a: 1, event=lambda *a, **k: None)
+    hits = s._result("40m", band, freqs, db, 20, 100.0, 8.0)["hits"]
+    assert [round(h["freq_hz"] / 1e3, 1) for h in hits] == [7090.0]

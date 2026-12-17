@@ -56,6 +56,24 @@ BANDS: Dict[str, Band] = {b.name: b for b in [
     *([Band("wx", min(REGION.weather_hz), max(REGION.weather_hz), 25e3, "nfm", band="vhf")] if REGION.weather_hz else []),
 ]}
 
+# JS8Call's dials (USB, 0-3 kHz above), beside FT8's and FT4's (rxapp/ft8.py), for digital_mask
+JS8_DIALS_HZ = (1.842e6, 3.578e6, 7.078e6, 10.130e6, 14.078e6, 18.104e6, 21.078e6, 24.922e6, 28.078e6)
+
+
+def digital_mask(freqs) -> np.ndarray:
+    """True where FT8, FT4 or JS8 signals sit (each dial to 3.2 kHz above it). A phone segment can include them:
+    Region 1's 40 m phone starts at 7.053 MHz and its 60 m one holds the 5.357 MHz FT8 dial, so the SSB page's
+    strongest "voice" was FT8 (issue #1); Australia's 40 m phone starts at 7.075, on FT8 too."""
+    from .ft8 import FT4, FT8
+    dials = [f for _, f in FT8.dials] + [f for _, f in FT4.dials] + list(JS8_DIALS_HZ)
+    freqs = np.asarray(freqs, float)
+    out = np.zeros(freqs.shape, bool)
+    for d in dials:
+        out |= (freqs >= d - 200) & (freqs <= d + 3200)
+    return out
+
+
+FM_GHOST_DB = 20.0          # a 100 kHz-raster FM hit this much weaker than a neighbour is its sideband
 WWV_HZ = [2.5e6, 5e6, 10e6, 15e6, 20e6, 25e6]
 NICE_BINS = [10, 25, 50, 100, 250, 500, 1000, 2000, 2500, 5000, 10000, 15000]
 
@@ -177,6 +195,8 @@ class Scanner:
     def _result(self, name, band, freqs, db, n, bin_hz, min_snr, emit=None):
         inband = (freqs >= band.start_hz) & (freqs <= band.stop_hz)
         floor = float(np.percentile(db[inband], 30))
+        if not band.step_hz and band.mode in ("lsb", "usb"):        # a phone search: not the data modes in it
+            inband &= ~digital_mask(freqs)
         hits = self._grid_hits(band, freqs, db, floor, min_snr) if band.step_hz \
             else self._peak_hits(freqs, db, inband, floor, min_snr, bin_hz)
         if emit and band.band == "hf":
@@ -373,17 +393,21 @@ class Scanner:
 
     @staticmethod
     def _grid_hits(band, freqs, db, floor, min_snr):
-        hits = []
         first = band.first_hz or band.start_hz
         n = int(round((band.stop_hz - first) / band.step_hz))
         tol = max(band.step_hz * 0.15, (freqs[1] - freqs[0]) * 1.5)
+        snrs = {}
         for k in range(n + 1):
             f0 = first + k * band.step_hz
             m = np.abs(freqs - f0) <= tol
             if m.any():
-                snr = float(db[m].max() - floor)
-                if snr >= min_snr:
-                    hits.append((f0, snr))
+                snrs[k] = float(db[m].max() - floor)
+        # FM on a 100 kHz raster (Europe): a strong station's sidebands (+-75 kHz deviation) reach the next channel,
+        # which then reads as a station 20+ dB weaker (11 of 60 hits in one scan, issue #1). On the 200 kHz raster
+        # the neighbours are clear of them.
+        ghosts = band.mode == "wfm" and band.step_hz < 150e3
+        hits = [(first + k * band.step_hz, snr) for k, snr in snrs.items() if snr >= min_snr
+                and not (ghosts and max(snrs.get(k - 1, -999), snrs.get(k + 1, -999)) - snr >= FM_GHOST_DB)]
         return sorted(hits, key=lambda h: -h[1])
 
     @staticmethod
