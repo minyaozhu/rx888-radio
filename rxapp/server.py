@@ -735,7 +735,8 @@ async def aprs_info(session: Optional[str] = None):
 
 @app.get("/api/aprs/stations")
 async def aprs_stations(session: Optional[str] = None, since: float = 0.0):
-    """APRS stations heard on 144.390 MHz (multimon-ng + aprslib via voice_session.py), with tracks.
+    """APRS stations heard on the region's APRS frequency (rxapp/region.py: 144.390 MHz in North America, 144.800
+    in IARU Region 1), decoded by multimon-ng + aprslib via voice_session.py, with tracks.
     since (the page's Reset stats): only stations heard since then, with their packets since then."""
     d = _session_dir(APRS_DIR, session)
     try:

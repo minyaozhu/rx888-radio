@@ -489,6 +489,7 @@ class AprsReceiver:
         from rxapp.aprs import Stations
         self.out = out_dir
         self.stations = Stations()
+        self.packets = 0                          # decoded this run (the session's "done" line)
         self.running = False
         self.error = None
         self.last_write = 0.0
@@ -573,6 +574,7 @@ class AprsReceiver:
                 p = {"raw": tnc2, "from": tnc2.split(">", 1)[0], "error": str(e)[:80]}
             with self.lock:
                 self.stations.ingest(p, now)
+                self.packets += 1
             keep = {k: p[k] for k in ("from", "to", "format", "latitude", "longitude", "symbol", "symbol_table", "comment",
                                       "object_name", "speed", "course", "altitude", "weather", "status", "error") if k in p}
             with open(out, "a") as f:
@@ -1522,7 +1524,8 @@ def main():
         pass
     finally:
         s.stop()
-    log.info("done: %d transmissions in %s", s.n_tx, ", ".join(str(d) for d in s.outs.values()))
+    aprs = f", {s.aprs.packets} APRS packets" if getattr(s, "aprs", None) is not None else ""   # data, not voice
+    log.info("done: %d transmissions%s in %s", s.n_tx, aprs, ", ".join(str(d) for d in s.outs.values()))
 
 
 if __name__ == "__main__":
