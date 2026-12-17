@@ -42,10 +42,12 @@ async function applyBand(band) {
   $('bandVHF').classList.toggle('active', band === 'vhf');
   $('unit').textContent = band === 'vhf' ? 'MHz' : 'kHz';
   $('vgaWrap').style.display = band === 'vhf' ? '' : 'none';
+  $('lnaWrap').style.display = band === 'vhf' ? '' : 'none';
   $('hfGainWrap').style.display = band === 'hf' ? '' : 'none';
   renderHfGain(state.info.hf_gain?.db ?? null);
   $('coverage').value = String(state.info.adc_rate_hz);
   $('vga').value = state.info.vhf.vga; $('vgaVal').textContent = state.info.vhf.vga;
+  $('lna').value = String(state.info.vhf.lna ?? 'auto');
   const modes = state.info.band_modes[band];
   $('mode').innerHTML = ''; for (const m of modes) $('mode').add(new Option(m.toUpperCase(), m));
   const mine = state.channels.filter((c) => c.kind === 'listen' && c.band === band);
@@ -388,6 +390,14 @@ function wire() {
   $('stepUp').addEventListener('click', (e) => stepTune(1, e.shiftKey ? 10 : 1));
   $('vga').addEventListener('input', () => { $('vgaVal').textContent = $('vga').value; });
   $('vga').addEventListener('change', () => api('POST', '/api/vhf/gain', {vga: +$('vga').value}).catch((e) => flash(e.message)));
+  $('lna').addEventListener('change', async () => {
+    const v = $('lna').value;
+    try {
+      const vhf = await api('POST', '/api/vhf/lna', {lna: v === 'auto' ? 'auto' : +v});
+      state.info.vhf = {...state.info.vhf, ...vhf};
+      flash(v === 'auto' ? 'LNA: the chip\'s AGC (watch for ADC overloads)' : `LNA: fixed ${v}`);
+    } catch (e) { flash(e.message); $('lna').value = String(state.info.vhf.lna ?? 'auto'); }
+  });
   $('autoscale').addEventListener('change', () => {});
 }
 

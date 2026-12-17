@@ -3200,3 +3200,19 @@ def test_sstv_ffts_fall_back_to_one_thread_while_scipys_pool_is_down():
         raise RuntimeError("something else")
     with pytest.raises(RuntimeError, match="something else"):
         sstvdec._fft(other, [1], 1)
+
+
+def test_the_lna_control_applies_at_once_and_is_saved(monkeypatch):
+    from rxapp import server
+    applied, saved = [], []
+
+    async def set_gains(lna, mixer, lna_cap=None, mixer_cap=None):
+        applied.append((lna, mixer))
+    monkeypatch.setattr(server.S, "radio", SimpleNamespace(vhf=SimpleNamespace(set_gains=set_gains, info=lambda: {})),
+                        raising=False)
+    monkeypatch.setattr(server.RUNTIME, "save", lambda: saved.append(server.RUNTIME.vhf_lna))
+    monkeypatch.setattr(server.RUNTIME, "vhf_lna", 0)
+    asyncio.run(server.vhf_lna(server.VhfLna(lna="auto")))
+    assert applied[-1] == (None, None) and saved[-1] is None               # the chip's AGC; mixer stays on its AGC
+    asyncio.run(server.vhf_lna(server.VhfLna(lna=7)))
+    assert applied[-1] == (7, None) and saved[-1] == 7

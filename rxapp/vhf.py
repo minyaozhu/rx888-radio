@@ -225,4 +225,4 @@ class Vhf:
         return {"active": self.active, "center_hz": self.center_hz, "if_hz": self.if_hz,
                 "locked": self.locked, "relocks": self.relocks, "window_hz": WINDOW_HZ, "vga": RUNTIME.vga,
                 "lna": "auto" if self.lna is None else self.lna,
-                "mixer": f"auto/{self.mixer_cap}" if self.mixer is None else self.mixer}
+                "mixer": "auto" if self.mixer is None else self.mixer}

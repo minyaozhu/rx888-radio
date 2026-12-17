@@ -128,8 +128,10 @@ instead of 2, APRS 67 packets instead of 10). In the Bay it floods the ADC, over
 | airband, 120.6 MHz | 0 | 0 |
 | P25, 773.45 MHz | 74 thousand | 13.1 million |
 
-So the default stays code 0 (unchanged); set `"vhf_lna": "auto"` (or a code 1–15) where signals are weaker, and
-watch `ad_over` in `/api/health`. `POST /api/vhf/tuner_gain {"lna": null}` tries the AGC until the next start. Expect a burst of ADC overloads for a second or two right
+So the default stays code 0 (unchanged); pick **LNA: Auto** (or a code 1–15) on the Radio page where signals are
+weaker, and watch `ad_over` in `/api/health`. The control applies at once while the tuner is on (on HF, at the
+next switch to VHF) and is saved (`"vhf_lna"` in `settings.json`; `POST /api/vhf/lna {"lna": "auto" | 0-15}`).
+`POST /api/vhf/tuner_gain {"lna": null}` tries the AGC without saving it. Expect a burst of ADC overloads for a second or two right
 after switching to VHF while radiod's AGC settles. Channels that stop producing audio for 5 s (seen once,
 right after a switch) are re-created automatically, except one whose SNR squelch is shut (an FM channel where
 nothing is on the air sends no audio; re-creating it every 6 s, as happened for 12 hours, changes nothing).
@@ -819,8 +821,8 @@ centred on the IF (complex float, ±3.2 MHz filter). From there, one process eac
 
 ## Known limits
 
-- **VHF tuner gain** is one IF VGA setting in the UI; the LNA (fixed code or AGC) is set in `settings.json`
-  (`vhf_lna`), not in the UI yet. Very strong local signals may need a lower "Tuner gain".
+- **VHF tuner gain** is the IF VGA ("Gain") and the LNA ("LNA": a fixed code or Auto) on the Radio page; one
+  setting for every VHF window (no AGC for airband only). Very strong local signals may need a lower "Gain".
 - **WFM is mono** (radiod's `wfm` preset with `mono = yes`); no RDS.
 - **Transcription needs a one-time macOS permission.** Watches with *transcribe* call the Malahit toolkit's
   `Transcribe.app`; run it once from Terminal and allow Speech Recognition:

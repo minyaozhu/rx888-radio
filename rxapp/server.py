@@ -15,7 +15,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .config import BAND_MODES, CONFIG, MODES, RADIOD_CONFS, RUNTIME, VHF_MAX_HZ, VHF_MIN_HZ
+from .config import BAND_MODES, CONFIG, MODES, RADIOD_CONFS, RUNTIME, VHF_MAX_HZ, VHF_MIN_HZ, parse_lna
 from .adsb import AdsbFeed
 from .auth import Auth, AuthMiddleware
 from .broadcast import Eibi, stations as broadcast_stations
@@ -315,6 +315,10 @@ class VhfGain(BaseModel):
     vga: int
 
 
+class VhfLna(BaseModel):
+    lna: Union[int, str, None] = 0      # a fixed gain code 0-15, or "auto" (or null) for the chip's AGC
+
+
 class TunerGain(BaseModel):
     lna: Optional[int] = None          # a fixed code 0-15; None: the tuner chip's AGC
     mixer: Optional[int] = None
@@ -373,6 +377,17 @@ async def vhf_gain(body: VhfGain):
     RUNTIME.vga = max(0, min(15, body.vga))
     RUNTIME.save()
     await S.radio.vhf.set_vga(RUNTIME.vga)
+    return S.radio.vhf.info()
+
+
+@app.post("/api/vhf/lna")
+async def vhf_lna(body: VhfLna):
+    """The R828D's LNA (the Radio page's LNA control): a fixed code 0-15, or "auto" for the chip's own AGC.
+    Applied at once while the tuner is on (on HF, when it next switches to VHF) and saved (settings.json vhf_lna).
+    "auto" suits a quiet site; with strong signals it overloads the ADC (see README, VHF)."""
+    RUNTIME.vhf_lna = parse_lna(body.lna)
+    RUNTIME.save()
+    await S.radio.vhf.set_gains(RUNTIME.vhf_lna, None)
     return S.radio.vhf.info()
 
 
