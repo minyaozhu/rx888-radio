@@ -28,7 +28,7 @@ from .ft8 import LATENCY_SEC, RATE
 log = logging.getLogger(__name__)
 
 DB_FLOOR = -100.0          # byte v -> dB = DB_FLOOR + v / 2  (-100 .. +27.5 dB)
-READY_SEC = 1.0            # rows only for audio this old: packets arrive ~0.3 s late, some later
+READY_SEC = 1.0            # and at most this recent: packets arrive ~0.3 s late
 
 
 class Fall:
@@ -62,7 +62,10 @@ class Fall:
             if off is None or not feed.chunks:
                 continue
             off -= LATENCY_SEC
-            ready = now - READY_SEC
+            last = feed.chunks[-1]
+            # rows only for audio that has come: a burst of late packets (a busy moment) is waited for, not
+            # skipped. A real gap (paused off HF) has newer audio after it, so it's passed over as a gap.
+            ready = min(now - READY_SEC, (last[0] + len(last[1])) / RATE + off)
             t = self.next_t.get(band)
             if t is None or t < now - self.keep or t > ready:              # first rows, or after a long gap:
                 oldest = feed.chunks[0][0] / RATE + off                     # from the oldest audio the feed

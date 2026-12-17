@@ -3012,3 +3012,18 @@ def test_waterfall_rows_leave_a_gap_while_the_receiver_is_off_hf():
     fall = bandfall.Fall(2048, 0, 3000, 90)
     assert fall.take({"40m": feed}, 100.0) == []
     assert fall.get("40m")["t"] == []
+
+
+def test_waterfall_rows_wait_for_late_audio_instead_of_leaving_a_gap():
+    rate, t_first = ft8.RATE, 2_000_000.0
+    a = np.random.default_rng(2).normal(0, 300, 12 * rate).astype(np.int16)
+    whole = _feed_with(a, t_first)
+    feed = _feed_with(a[:6 * rate], t_first)                  # 6 s in; the rest held up (rxapp busy)
+    fall = bandfall.Fall(2048, 0, 3000, 90)
+    for now, f in ((t_first + 7, feed), (t_first + 8, feed), (t_first + 9, feed), (t_first + 13, whole)):   # once a second
+        for band, t0, x in fall.take({"40m": f}, now):
+            fall.put(band, fall.rows_of(t0, x), now)
+    t = np.array(fall.get("40m")["t"])
+    assert t[-1] - t_first > 11                              # the late audio made rows ...
+    assert np.diff(t).max() < 1.01 * fall.hop                # ... and none of it was skipped
+
