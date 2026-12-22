@@ -3,24 +3,23 @@
 
 - Scan schedules: scan a band every N minutes; results land in SQLite for the dashboard.
 - Watches: keep a channel open and record whenever its SNR rises above a threshold
-  (a squelch-triggered recorder), optionally transcribing each recording on-device with
-  the Malahit toolkit's Transcribe.app (macOS Speech framework).
+  (a squelch-triggered recorder), optionally transcribing each recording on-device
+  with Whisper (rxapp/speech.py).
 """
 
 import asyncio
 import logging
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional
 
-from .config import CONFIG, ROOT
+from .config import CONFIG
 from .jobs import BANDS, Recorder
+from .speech import transcribe_wav
 
 log = logging.getLogger(__name__)
 
-TRANSCRIBE_APP = ROOT.parent / "Malahit" / "tools" / "Transcribe.app"
 OPEN_HOLD_SEC = 1.0       # SNR must stay up this long to start recording
 HANG_SEC = 4.0            # keep recording this long after the signal drops
 MIN_RECORDING_SEC = 2.0   # shorter than this is a blip; discarded
@@ -174,19 +173,11 @@ class Monitor:
             asyncio.create_task(self._transcribe(info["id"], info["path"]))
 
     async def _transcribe(self, rid, wav):
-        if not TRANSCRIBE_APP.exists():
-            log.warning("transcription skipped: %s not built", TRANSCRIBE_APP)
-            return
-        out = Path(wav).with_suffix(".txt")
-        proc = await asyncio.create_subprocess_exec(
-            "open", "-W", "-n", str(TRANSCRIBE_APP), "--args", wav, str(out), "en-US",
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        """Whisper on-device (rxapp/speech.py), as for the voice pages; no text when it isn't speech."""
         try:
-            await asyncio.wait_for(proc.wait(), 180)
-        except asyncio.TimeoutError:
-            proc.kill()
+            text = (await asyncio.to_thread(transcribe_wav, wav))["text"]
+        except Exception:
+            log.exception("transcription of recording %d", rid)
             return
-        if out.exists():
-            text = out.read_text().strip()
-            self.store._exec("UPDATE recordings SET transcript = ? WHERE id = ?", (text, rid))
-            log.info("transcribed recording %d: %d chars", rid, len(text))
+        self.store._exec("UPDATE recordings SET transcript = ? WHERE id = ?", (text, rid))
+        log.info("transcribed recording %d: %d chars", rid, len(text))

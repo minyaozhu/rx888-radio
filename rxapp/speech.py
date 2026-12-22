@@ -4,6 +4,8 @@ marine) and rxapp's SSB transcriber: Whisper on-device (mlx), with what keeps it
 radio noise: a voicing test before it runs, its repetition limit, and stock phrases it makes up."""
 import math
 import re
+import threading
+import wave
 
 import numpy as np
 
@@ -14,6 +16,8 @@ HALLUCINATIONS = {"", "thank you.", "thanks for watching!", "you", "bye.", ".", 
                   # stock phrases nobody sends alone on a dispatch channel
                   "i'm sorry.", "i don't know.", "i'm going to go.", "i'm out.", "amen.", "peace.", "so", "but",
                   "thank you. thank you.", "i'll see you next time.", "ah!", "oh, my god.", "i'll be right back."}
+_ONE = threading.Lock()       # one reading at a time: the SSB page and the watches share the model
+
 VOICED_MIN = 0.08            # share of voiced 30 ms frames below which a clip isn't speech (see voiced_share)
 COMPRESSION_MAX = 2.4        # Whisper's own repetition limit: "Yeah. Yeah. Yeah..." scores 5.6, real speech <= 1.7
 
@@ -97,11 +101,24 @@ def transcribe(a: np.ndarray, rate: int = 12000, prompt: str = None) -> dict:
     x = prepare(a, rate)
     out = {}
     for key, pr in (("text", None), ("text_atc", prompt)):
-        r = mlx_whisper.transcribe(x, path_or_hf_repo=WHISPER, language="en", initial_prompt=pr,
-                                   condition_on_previous_text=False, temperature=0.0, without_timestamps=True)
+        with _ONE:
+            r = mlx_whisper.transcribe(x, path_or_hf_repo=WHISPER, language="en", initial_prompt=pr,
+                                       condition_on_previous_text=False, temperature=0.0, without_timestamps=True)
         segs = r.get("segments") or []
         text = " ".join(s["text"].strip() for s in segs if s.get("no_speech_prob", 0) < 0.8
                         and s.get("compression_ratio", 0) <= COMPRESSION_MAX).strip()
         caption = re.fullmatch(r"[\[(]?[A-Z][A-Z ,.'!-]*[\])]?", text) is not None   # "BELL RINGS": a sound caption
         out[key] = "" if text.lower() in HALLUCINATIONS or caption else text
     return out
+
+
+def transcribe_wav(path) -> dict:
+    """transcribe() a 16-bit WAV (stereo is mixed down); empty text, without waking Whisper, if nobody speaks."""
+    with wave.open(str(path), "rb") as w:
+        rate, nch = w.getframerate(), w.getnchannels()
+        a = np.frombuffer(w.readframes(w.getnframes()), "<i2")
+    if nch > 1:
+        a = a[: len(a) // nch * nch].reshape(-1, nch).mean(1).astype(np.int16)
+    if voiced_share(a, rate) < VOICED_MIN:
+        return {"text": "", "text_atc": ""}
+    return transcribe(a, rate)

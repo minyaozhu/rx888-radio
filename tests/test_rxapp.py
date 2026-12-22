@@ -3216,3 +3216,19 @@ def test_the_lna_control_applies_at_once_and_is_saved(monkeypatch):
     assert applied[-1] == (None, None) and saved[-1] is None               # the chip's AGC; mixer stays on its AGC
     asyncio.run(server.vhf_lna(server.VhfLna(lna=7)))
     assert applied[-1] == (7, None) and saved[-1] == 7
+
+
+def test_watch_recordings_without_speech_never_wake_whisper(tmp_path, monkeypatch):
+    import wave
+
+    from rxapp import speech
+    monkeypatch.setattr(speech, "transcribe", lambda a, rate, prompt=None: {"text": f"heard {a.ndim} {rate}"})
+    p = tmp_path / "noise.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(12000)
+        w.writeframes(np.random.default_rng(3).normal(0, 2000, 2 * 36000).astype("<i2").tobytes())
+    assert speech.transcribe_wav(p)["text"] == ""
+    monkeypatch.setattr(speech, "voiced_share", lambda a, rate: 0.5)
+    assert speech.transcribe_wav(p)["text"] == "heard 1 12000"    # stereo mixed down, the file's own rate

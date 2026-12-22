@@ -824,9 +824,8 @@ centred on the IF (complex float, ±3.2 MHz filter). From there, one process eac
 - **VHF tuner gain** is the IF VGA ("Gain") and the LNA ("LNA": a fixed code or Auto) on the Radio page; one
   setting for every VHF window (no AGC for airband only). Very strong local signals may need a lower "Gain".
 - **WFM is mono** (radiod's `wfm` preset with `mono = yes`); no RDS.
-- **Transcription needs a one-time macOS permission.** Watches with *transcribe* call the Malahit toolkit's
-  `Transcribe.app`; run it once from Terminal and allow Speech Recognition:
-  `open -W -n ../Malahit/tools/Transcribe.app --args <some.wav> /tmp/out.txt`.
+- **Transcription** is Whisper on-device (`rxapp/speech.py`), for watches with *transcribe* as for the voice pages;
+  its model (about 1.6 GB) downloads the first time. English only.
 - **Power is relative.** The S-meter shows radiod's baseband power (dB), not calibrated dBm.
 - Several browser tabs share the server's channels; each page uses the first listen channel.
 - **USB drops.** This RX-888 has dropped off USB several times (it re-enumerates, sometimes on another bus).
