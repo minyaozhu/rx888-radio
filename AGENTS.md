@@ -14,32 +14,23 @@ windows, opens channels on what keys up and transcribes them on-device (mlx-whis
 
 - RX-888 MkII on a **USB 3** port; HF antenna on the HF input, VHF/UHF antenna on the R828D tuner input.
 - Apple-silicon Mac, Homebrew, Python 3.13.
-- `fw/SDDC_FX3.img` from the [ik1xpv/ExtIO_sddc](https://github.com/ik1xpv/ExtIO_sddc) releases (not committed).
+- Nothing else: the radio's firmware comes with ka9q-radio (`tools/ka9q-radio/share/SDDC_FX3.img`), which setup.sh fetches.
 
 ## Set up, in this order (check each step before the next)
 
 ```bash
-# 1. ka9q-radio, patched for macOS (details: ka9q/README.md)
-brew install fftw libusb ncurses opus iniparser portaudio libsamplerate libogg gdbm glib gettext libcsv
-git clone --depth 1 https://github.com/ka9q/ka9q-radio.git tools/ka9q-radio
-git -C tools/ka9q-radio apply ../../ka9q/ka9q-radio-macos.patch
-K=$PWD/tools/ka9q-radio
-make -C $K/src -j10 ENABLE_RX888=1 pkgdatadir=$K/share pkglibdir=$K/src statedir=$PWD/ka9q/state \
-     radiod rx888.so control monitor pcmrecord tune
-mkdir -p ka9q/state/repeaters.d
-# check: tools/ka9q-radio/src/radiod exists
+# 1. Everything: Homebrew packages, the outside programs at the commits in tools/versions.txt with our patches,
+#    Python packages (requirements.lock), first settings, the tests. Safe to run again.
+./setup.sh --region us --grid CM87            # the owner's region and locator; --p25 / --tv for those tabs; --help
+# check: it ends with the tests passing and "==> Ready". A failed build names its log, tools/<name>/.rxapp-build.log
 
-# 2. Python
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests/          # check: all pass (no radio needed; needs step 1's clone)
-
-# 3. Decoders in tools/ (each optional; its page says so if missing). Exact commands: rxapp/README.md
-#    ft8_lib (FT8 / FT4), WSJT-X lib/wsprd with the osd stub (WSPR), multimon-ng (APRS), AIS-catcher (AIS)
-
-# 4. Run
+# 2. Run
 ./run_rxapp.sh                                # starts and supervises radiod
 curl -s 127.0.0.1:8090/api/health             # check: "ok": true
 ```
+
+To upgrade an outside program, change its commit in `tools/versions.txt`, run `./setup.sh` and the tests, and try it
+with the radio. Our changes to those programs live in the patches named there, never only in `tools/<name>`.
 
 The voice session (start it after rxapp; full window list as used here):
 

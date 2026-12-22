@@ -1,0 +1,11 @@
+# The outside programs setup.sh builds, each at the exact commit rxapp is known to work with.
+# To upgrade one: change its commit here, run ./setup.sh, run the tests, try it with the radio, then commit.
+#
+# folder        repository                                          commit                                    patch (ours, applied after checkout)
+ka9q-radio      https://github.com/ka9q/ka9q-radio.git              0970874d93c8de6c8b9571930ec6c945b55b562c  ka9q/ka9q-radio-macos.patch
+ft8_lib         https://github.com/kgoba/ft8_lib.git                9fec6ca39886edbf96f4f5e71edc76da5074e871  -
+wsjtx           https://github.com/WSJTX/wsjtx.git                  967c85a6119110788b0df3782cf796485b2cee14  -
+multimon-ng     https://github.com/EliasOenal/multimon-ng.git       b5f7d71c5e9b5a76093ba55c515968dc40f92804  -
+AIS-catcher     https://github.com/jvde-github/AIS-catcher.git      9739b81caf540e0e67b98447899cb28905a4f909  -
+mbelib          https://github.com/szechyjs/mbelib.git              9a04ed5c78176a9965f3d43f7aa1b1f5330e771f  -
+dsd-fme         https://github.com/lwvmobile/dsd-fme.git            34753963b8855c6c07b79250cb4de4f2c38a4613  rxapp/patches/dsd-fme-skip-encrypted.patch

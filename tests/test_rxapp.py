@@ -3218,6 +3218,34 @@ def test_the_lna_control_applies_at_once_and_is_saved(monkeypatch):
     assert applied[-1] == (7, None) and saved[-1] == 7
 
 
+# ---------------------------------------------------------------- a fresh clone sets itself up (setup.sh)
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+
+def test_example_settings_are_what_rxapp_reads(tmp_path):
+    from rxapp.config import Runtime
+    from rxapp.ft8 import FT4, FT8
+    example = _json.loads((ROOT_DIR / "settings.example.json").read_text())
+    p = tmp_path / "settings.json"
+    p.write_text(_json.dumps(example))
+    r = Runtime(p)
+    r.save()
+    saved = _json.loads(p.read_text())
+    assert {k: saved[k] for k in example} == example              # every key known, every value kept
+    assert set(example["ft8_bands"]) <= {b for b, _ in FT8.dials}
+    assert set(example["ft4_bands"]) <= {b for b, _ in FT4.dials}
+
+
+def test_outside_programs_are_pinned_and_their_patches_are_here():
+    rows = [ln.split() for ln in (ROOT_DIR / "tools/versions.txt").read_text().splitlines() if ln and ln[0] != "#"]
+    script = (ROOT_DIR / "setup.sh").read_text()
+    for name, url, sha, patch in rows:
+        assert url.startswith("https://github.com/") and len(sha) == 40 and int(sha, 16)
+        assert patch == "-" or (ROOT_DIR / patch).is_file()
+        assert f"\nbuild {name} " in script or f"\n  build {name} " in script
+    assert "ka9q-radio" in {r[0] for r in rows}
+
+
 def test_watch_recordings_without_speech_never_wake_whisper(tmp_path, monkeypatch):
     import wave
 

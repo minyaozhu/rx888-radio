@@ -17,15 +17,8 @@ the server, the RX-888 driver and the clients run on Apple Silicon.
 
 ## Build
 
-```bash
-brew install fftw libusb ncurses opus iniparser portaudio libsamplerate libogg gdbm glib gettext libcsv
-git clone --depth 1 https://github.com/ka9q/ka9q-radio.git tools/ka9q-radio
-git -C tools/ka9q-radio apply ../../ka9q/ka9q-radio-macos.patch
-K=$PWD/tools/ka9q-radio
-make -C $K/src -j10 ENABLE_RX888=1 pkgdatadir=$K/share pkglibdir=$K/src statedir=$PWD/ka9q/state \
-     radiod rx888.so control monitor pcmrecord tune
-mkdir -p ka9q/state/repeaters.d
-```
+`./setup.sh` in the project folder does it: the Homebrew packages, ka9q-radio at the commit in
+[tools/versions.txt](../tools/versions.txt), this patch, and `make` (`build_ka9q` in the script has the exact command).
 
 The data, driver and state paths point into this project, so nothing is installed system-wide.
 

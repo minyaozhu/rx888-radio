@@ -65,12 +65,20 @@ spectrum is a persistence display: the live trace coloured by level over a trail
 Using a coding agent (Codex, Claude Code, Antigravity…)? Point it at [AGENTS.md](AGENTS.md): the build order with
 checks, a code map, the project's conventions and what it must never do.
 
+On an Apple-silicon Mac with [Homebrew](https://brew.sh):
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+git clone https://github.com/minyaozhu/rx888-radio.git && cd rx888-radio
+./setup.sh                  # --region iaru1 --grid KO02 for your region and locator; --p25, --tv, --minimal, --help
+./run_rxapp.sh              # then open http://127.0.0.1:8090
 ```
 
-`pyusb` needs `libusb` (`brew install libusb`).
+`setup.sh` installs the Homebrew packages, builds ka9q-radio and the decoders in `tools/` at the exact versions in
+[tools/versions.txt](tools/versions.txt) with this repo's macOS patches, installs the Python packages in
+[requirements.lock](requirements.lock), writes first settings from
+[settings.example.json](settings.example.json), and runs the tests. It can be run again at any time: finished parts
+are skipped, and your settings and data are left alone. The folder's path can't contain spaces. Whisper's speech
+model (about 1.6 GB) downloads itself the first time something is transcribed.
 
 Outside the US, pick the region in **⚙ Settings** (top bar) and restart, or set it before the first start:
 `"region": "iaru1"` in `rxapp_data/settings.json` (or `RXAPP_REGION=iaru1`), for European frequencies (APRS
@@ -78,7 +86,7 @@ Outside the US, pick the region in **⚙ Settings** (top bar) and restart, or se
 your locator there too, so the maps open on you. See
 [rxapp/README.md, Region](rxapp/README.md#region).
 
-Firmware: put `SDDC_FX3.img` from the [ik1xpv/ExtIO_sddc](https://github.com/ik1xpv/ExtIO_sddc) releases in `fw/` (it isn't committed).
+Firmware: nothing to download. The RX-888's firmware comes with ka9q-radio (`tools/ka9q-radio/share/SDDC_FX3.img`), and radiod loads it into the radio at each start.
 
 ## SDR++ with the RX-888 (via the official SoapySDDC driver)
 

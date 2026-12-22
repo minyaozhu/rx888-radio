@@ -1,0 +1,15 @@
+{
+  "region": "us",
+  "qth": "CM87",
+  "adc_rate_hz": 64800000.0,
+  "vga": 6,
+  "vhf_lna": 0,
+  "hf_gain_db": null,
+  "ft8_bands": ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"],
+  "ft4_bands": ["80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"],
+  "wspr_bands": ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"],
+  "cw_bands": null,
+  "sstv_on": false,
+  "adsb_feed": true,
+  "ssb_transcribe": true
+}

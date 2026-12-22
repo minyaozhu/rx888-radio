@@ -148,12 +148,7 @@ the gain is always automatic and a manual HF value comes back when you return to
 
 ## FT8
 
-Needs ft8_lib's decoder, built into `tools/ft8_lib` (not committed):
-
-```bash
-git clone --depth 1 https://github.com/kgoba/ft8_lib.git tools/ft8_lib
-make -C tools/ft8_lib decode_ft8 CFLAGS="-O3 -DHAVE_STPCPY -I. -include stdio.h"   # stdio.h: current macOS SDKs
-```
+Needs ft8_lib's decoder in `tools/ft8_lib`; `./setup.sh` builds it.
 
 Slot timing comes from RTP timestamps, anchored to the wall clock by the least-delayed packet, and
 corrected for radiod's ~0.3 s filter delay; measured decode `dt` is centred on 0 like WSJT-X. The host
@@ -455,17 +450,8 @@ row in the spots table, or its stripe) moves the waterfall and Listen to its ban
 them. Runs while the HF input is selected. Tested end to end with a
 beacon synthesised from `wsprsim`'s symbols, decoded at about -15 dB SNR.
 
-Build wsprd (C only; its optional Fortran OSD decoder, used only with `-o`, is replaced by a stub):
-
-```bash
-git clone --depth 1 --filter=blob:none --sparse https://github.com/WSJTX/wsjtx.git tools/wsjtx
-git -C tools/wsjtx sparse-checkout set lib/wsprd
-cd tools/wsjtx/lib/wsprd
-printf 'void osdwspr_(float s[], unsigned char a[], int *d, unsigned char c[], int *h, float *m){*h=999;*m=999;}\n' > osd_stub.c
-clang -O3 -ffast-math -o wsprd wsprd.c wsprsim_utils.c wsprd_utils.c tab.c fano.c jelinek.c nhash.c metric_tables.c osd_stub.c \
-      -I/opt/homebrew/include -L/opt/homebrew/lib -lfftw3f -lm
-clang -O3 -o wsprsim wsprsim.c wsprsim_utils.c wsprd_utils.c tab.c fano.c nhash.c -lm      # test signals
-```
+`./setup.sh` builds wsprd (C only; its optional Fortran OSD decoder, used only with `-o`, is replaced by a stub). It also
+builds wsprsim, the test-signal generator.
 
 ## CW skimmer
 
@@ -507,8 +493,7 @@ tracked per station (`rxapp/aprs.py`): `rxapp_data/aprs/<stamp>/packets.jsonl` a
 generated as Bell 202 audio (`tests/afsk.py`). With the current antenna 144.390 MHz stayed below the noise
 in a 2-minute check, so nothing was decoded on the air yet.
 
-Build multimon-ng: `git clone --depth 1 https://github.com/EliasOenal/multimon-ng.git tools/multimon-ng &&
-cmake -S tools/multimon-ng -B tools/multimon-ng/build && cmake --build tools/multimon-ng/build -j`
+`./setup.sh` builds multimon-ng.
 
 ## P25 (700 MHz trunked)
 
@@ -552,11 +537,8 @@ latest from an earlier session, labelled with its name, until Summarize writes o
 invented incidents. `GET/POST /api/p25/summary?minutes=`, `POST /api/p25/summary/pins`.
 Conversations list the latest call first.
 
-Build (macOS): `brew install libsndfile pulseaudio`, then
-`git clone --depth 1 https://github.com/szechyjs/mbelib.git tools/mbelib`,
-`cmake -S tools/mbelib -B tools/mbelib/build -DCMAKE_INSTALL_PREFIX=$PWD/tools/local -DCMAKE_POLICY_VERSION_MINIMUM=3.5 && cmake --build tools/mbelib/build -j && cmake --install tools/mbelib/build`,
-`git clone --depth 1 https://github.com/lwvmobile/dsd-fme.git tools/dsd-fme`, `git -C tools/dsd-fme apply ../../rxapp/patches/dsd-fme-skip-encrypted.patch` (lets `DSD_FME_SKIP_ENC=1` stop it following encrypted calls; unpatched, they are followed and only labelled), and
-`cmake -S tools/dsd-fme -B tools/dsd-fme/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DMBE_INCLUDE_DIR=$PWD/tools/local/include -DMBE_LIBRARY=$PWD/tools/local/lib/libmbe.dylib -DPULSEAUDIO_INCLUDE_DIR=/opt/homebrew/opt/pulseaudio/include -DPULSEAUDIO_LIBRARY=/opt/homebrew/opt/pulseaudio/lib/libpulse.dylib -DPULSEAUDIO_SIMPLE_LIBRARY=/opt/homebrew/opt/pulseaudio/lib/libpulse-simple.dylib -DPULSEAUDIO_MAINLOOP_LIBRARY=/opt/homebrew/opt/pulseaudio/lib/libpulse-mainloop-glib.dylib -DCURSES_INCLUDE_PATH=/opt/homebrew/opt/ncurses/include -DCURSES_LIBRARY=/opt/homebrew/opt/ncurses/lib/libncursesw.dylib && cmake --build tools/dsd-fme/build -j`.
+Build: `./setup.sh --p25` (mbelib and dsd-fme, with `rxapp/patches/dsd-fme-skip-encrypted.patch`, which lets
+`DSD_FME_SKIP_ENC=1` stop it following encrypted calls; unpatched, they are followed and only labelled).
 
 ## UHF business and public safety
 
@@ -583,8 +565,7 @@ vessel list, weather radio, marine transcript. API `/api/marine`, `/api/marine/t
 `/api/marine/vessels`, `/api/marine/clip/...`. With the current antenna no AIS or marine voice was heard (NOAA
 weather +4 to +11 dB); ships need line of sight to the Bay.
 
-Build AIS-catcher: `git clone --depth 1 https://github.com/jvde-github/AIS-catcher.git tools/AIS-catcher &&
-cmake -S tools/AIS-catcher -B tools/AIS-catcher/build -DCMAKE_BUILD_TYPE=Release && cmake --build tools/AIS-catcher/build -j`
+`./setup.sh` builds AIS-catcher.
 
 ## Airband
 

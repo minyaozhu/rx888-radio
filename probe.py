@@ -15,7 +15,7 @@ def main():
     print(f"RX-888 found: {state}, bus {dev.bus} address {dev.address}, "
           f"speed {rxusb.speed_name(dev)}")
     if state == "bootloader":
-        print("Firmware not loaded yet: load fw/SDDC_FX3.img (see README).")
+        print("Firmware not loaded yet: rxapp and SDR++ load it when they start (see README).")
     if dev.speed is not None and dev.speed < 4:
         print("Warning: not on a USB 3 link; sample rate will be limited.")
     return 0
