@@ -2,6 +2,10 @@
 
 Tools for driving an **RX-888 MkII** SDR from a Mac (Apple Silicon): **rxapp**, a browser SDR and monitoring app built on ka9q-radio's `radiod`; macOS ports of ka9q-radio and ka9q-web; SoapySDDC/SDR++ setup; and Python scripts that talk to the hardware directly.
 
+> **Newer project: [SDR Monitor](https://github.com/minyaozhu/sdr-monitor)** grew out of this one and is where I add new
+> features now. An RX-888 alone covers 0–64 MHz there; adding a USRP B210 brings airband, FM, P25 and TV. If you want
+> VHF through the RX-888's own tuner, stay here.
+
 ![Bay Airband, Live: a map of the San Francisco Bay Area with its airports; SFO, Palo Alto, Moffett and San José arrivals labelled by call sign; the Listen panel following whichever tower or approach channel is on the air](docs/images/airband-map.webp)
 
 *Bay Airband, Live (`/airband.html`): every airband channel in the RX-888's VHF window recorded and
